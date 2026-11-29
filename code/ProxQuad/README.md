@@ -163,6 +163,14 @@ Confirmed 2026-11-18 (simulation first; hardware questions deferred):
   (π every step; φ every `adaptation_decimation` = 2 steps and at each episode's first
   step, ẑ held in between) and records ‖ẑ − μ(e_t)‖² per step; on the same episodes the
   same π flies with the true z ("z=true", RMA's Expert), plus z=0 / z=mean with `--ablate-z`.
+- Crash definition (2026-11-29, user): a **crash is a flip** (R_zz < `min_upright`, i.e.
+  tilt above ~78°), hitting the ground (`min_height`), getting lost (`max_pos_err`) or a
+  NaN state. Contact between the drones is **not** a crash: they are meant to dock in the
+  end. Not yet in the code: `compute_terminations` (`envs/rewards.py`) still ends the
+  episode inside the collision ellipsoid and counts it as a crash, and the crash % in
+  `evaluate` / `stress` / `crash_diag` follow it. Crash rates
+  logged so far include collisions (≤ 0.2 % in the nominal evaluations; most of the losses
+  in the small-gap stress condition).
 - Evaluation metrics, added 2026-11-22 (`eval/metrics.py`, `ENC`). Episode RMS dilutes
   short wake encounters, so per encounter as well: an encounter is a span where the mean
   rotor thrust loss exceeds 2 % (gaps < 0.2 s merged) that reaches 5 %; onset = first step
@@ -453,6 +461,17 @@ window, and measuring the delay means pairing events seconds apart. Design:
   backpropagation through time over rollout chunks.
 - Ablations: GRU vs RMA's 1-D CNN over a fixed window; φ with the bottom history only vs
   both histories (does identifying the drone need knowledge of the wake?).
+
+Planned (not yet, next step): **contact between the drones** (2026-11-29, user), toward
+docking. The bottom drone must stay stable at very close range and through contact.
+- Physics: only the two frame boxes (0.30 × 0.30 × 0.16 m) collide in MuJoCo now; arms and
+  rotors are visual only, and the collision ellipsoid ends the episode long before the
+  frames can touch. Add collision geometry for the arms / rotor discs and drop the
+  collision termination (crash = flip, above), so the drones can touch and push.
+- Scenarios with gaps down to contact (training now starts at dz 0.5 m; `Scenarios`
+  asserts dz > `start_clearance` × r_z), e.g. the top drone descending onto the bottom one.
+- Open: the downwash model below a 0.5 m gap, the reward near and in contact (tracking vs
+  holding still), whether e_t / φ need the contact force, `nconmax` / `njmax`.
 
 Open (tagged `[CONFIRM]` in `configs/default.py`):
 1. Action = per-motor normalized throttle, mapped linearly to rotor speed (as in PX4 direct

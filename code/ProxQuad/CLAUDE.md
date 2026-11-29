@@ -50,6 +50,11 @@ nominal model (`top_controller` gains, no integral term); from 2026-11-22 `evalu
 uses `geometric+UDE` instead (README, "Bottom baseline"), so older tables show the plain one. `z=0` / `z=mean`: π with z
 replaced, to test whether π uses z.
 
+Crashes (README "Crash definition", 2026-11-29): a flip, the ground, lost or NaN; contact
+between the drones is not a crash (they will dock). Every crash % below still counts
+entering the collision ellipsoid as a crash, since the code has not changed yet;
+`crash_diag` splits crashes by reason.
+
 ### 2026-11-21 · phase1_pilot (`runs/phase1_pilot`)
 
 Training: default `Phase1Cfg`, 4 scenarios (hover_over, pass_over, approach_hover_leave
@@ -737,4 +742,12 @@ Findings:
 - φ fits slightly worse (‖ẑ − z‖² 14.8 against 11.4, with z_var 82 against 62); without
   sensors 58.6, since sensor_delay = 0 is further outside the 3–8-step training range. π
   on ẑ still never crashes there (2.81 cm).
+
+### 2026-11-29 · crash definition, next step: contact between the drones
+
+User decisions (README "Crash definition" and "contact between the drones"): collisions
+between the drones no longer count as crashes. Next step: collision geometry in the env
+(arms and rotors; only the frame boxes collide now) and no collision termination, so the
+bottom drone learns to stay stable at very close range and in contact. Code unchanged so
+far: `compute_terminations` still ends the episode in the collision ellipsoid.
 
