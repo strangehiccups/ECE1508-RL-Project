@@ -1,12 +1,12 @@
 """Phase 2 entry point. Run from code/:
-    python -m ProxQuad.scripts.train_phase2 --phase1 runs/phase1_circles/model.pt --with-circles --log-dir runs/phase2_circles
+    python -m ProxQuad.scripts.train_phase2 --phase1 runs/phase1_default/model.pt --iterations 3000 --log-dir runs/phase2_default
+The scenario mix and every other setting come from Phase2Cfg (configs/default.py).
 """
 
 import argparse
 
 from ..algos.phase2 import Phase2Trainer
 from ..configs import Phase2Cfg
-from .train_phase1 import CIRCLE_MIX, FIGURE8_MIX
 
 if __name__ == "__main__":
     p = argparse.ArgumentParser()
@@ -14,9 +14,6 @@ if __name__ == "__main__":
     p.add_argument("--num-envs", type=int)
     p.add_argument("--iterations", type=int)
     p.add_argument("--log-dir")
-    mix = p.add_mutually_exclusive_group()
-    mix.add_argument("--with-circles", action="store_true", help="scenario mix CIRCLE_MIX")
-    mix.add_argument("--with-figure8", action="store_true", help="scenario mix FIGURE8_MIX")
     args = p.parse_args()
 
     cfg = Phase2Cfg()
@@ -26,10 +23,6 @@ if __name__ == "__main__":
         cfg.env.sim.num_envs = args.num_envs
     if args.iterations:
         cfg.iterations = args.iterations
-    if args.with_circles:
-        cfg.env.scenario.top.scenario_probs = dict(CIRCLE_MIX)
-    if args.with_figure8:
-        cfg.env.scenario.top.scenario_probs = dict(FIGURE8_MIX)
     if args.log_dir:
         cfg.log_dir, cfg.checkpoint = args.log_dir, f"{args.log_dir}/model.pt"
     Phase2Trainer(cfg).train()

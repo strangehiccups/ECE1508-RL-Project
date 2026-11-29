@@ -21,7 +21,7 @@ class SimCfg:
     num_envs: int = 4096
     device: str | None = None        # None -> "cuda:0" if available, else "cpu"
     xml: str = "two_x650.xml"        # file in ProxQuad/assets/ (sets the 0.002 s physics step)
-    decimation: int = 2              # physics steps per control step -> 250 Hz (2026-11-19)
+    decimation: int = 5              # physics steps per control step -> 100 Hz
     episode_length_s: float = 15.0   # [CONFIRM]
     # first episode of each env gets a random length, so time-outs do not all land
     # on the same step (decorrelates rollouts); later episodes use the full length
@@ -78,9 +78,8 @@ class ControllerCfg:
 
     Attitude gains start from the dev_CCM X650 sweep (x650_attitude_sim/simulate.py:
     b_omega = 4, b_r = 15; that law's e_r ~ 2 x rotation error, so k_R = 2 b_r = 30).
-    That sweep ran the controller every 2 ms physics step; at 100 Hz with a 10 ms hold
-    (the control rate until 2026-11-19; now 250 Hz, 4 ms hold), k_R = 30 is marginal: it
-    flips the drone whenever the rotor lag is
+    That sweep ran the controller every 2 ms physics step; at 100 Hz with a 10 ms hold,
+    k_R = 30 is marginal: it flips the drone whenever the rotor lag is
     slower than lambda ~ 10.7/s. k_R = 20 (b_r = 10) flew 0 flips over the full
     randomized inertia x [0.8, 1.6] and lambda [8.5, 12.5] range (2048 envs x 10 s).
     Position gains are proposed here (dev_CCM has none for X650). [CONFIRM]
@@ -122,11 +121,17 @@ class TopPathCfg:
     """Scripted top-drone paths, placed around the bottom drone's TARGET. Scaled for the
     X650: span (rotor tip to tip) ~1.03 m, rotor radius 0.19 m. [CONFIRM all ranges]
     """
+    # training mix (both phases): relative weight per episode, 0 = not used
     scenario_probs: dict[str, float] = field(default_factory=lambda: {
-        "hover_over": 0.3,             # holds a point above the target (full/partial overlap)
-        "pass_over": 0.3,              # flies straight across at constant speed
-        "approach_hover_leave": 0.3,   # ProxFly-style: approach, dwell, leave
+        "hover_over": 0.175,           # flies in, holds a point above the target (full/partial overlap)
+        "pass_over": 0.175,            # flies straight across at constant speed
+        "approach_hover_leave": 0.175,  # ProxFly-style: approach, dwell, leave
         "far": 0.1,                    # stays far away: no downwash (negative examples)
+        "circle_same": 0.125,          # both drones circle, the top one above (CircleCfg)
+        "circle_opposite": 0.125,      # opposite directions: repeated crossings
+        "figure8_same": 0.0,           # figure-8 versions of the circles (Figure8Cfg)
+        "figure8_opposite": 0.0,
+        "shuttle_under": 0.125,        # bottom drone shuttles fast under the top one (ShuttleCfg)
     })
     dz: Range = (0.5, 2.0)               # vertical separation of the hold point [m]
     lateral_offset: Range = (0.0, 0.8)   # horizontal offset of the hold point [m]
@@ -180,6 +185,7 @@ class ScenarioCfg:
     figure8: Figure8Cfg = field(default_factory=Figure8Cfg)
     shuttle: ShuttleCfg = field(default_factory=ShuttleCfg)
     start_clearance: float = 1.25        # start outside the collision ellipsoid x this [CONFIRM]
+    top_start_dxy: float = 2.5           # top drone starts >= this far sideways from the bottom [m]
 
 
 # ---------------------------------------------------------------------------
@@ -279,7 +285,7 @@ class RewardCfg:
     ang_vel: float = 5.0      # |omega - R^T R_ref omega_ref| [rad/s], per second
     action: float = 0.0       # |a - a_hover|, per second
     action_rate: float = 0.05  # |a - a_prev| per step (see above)
-    crash: float = 10.0       # one-off penalty on a crash
+    crash: float = 100.0      # one-off penalty on a crash
 
 
 @dataclass
@@ -295,9 +301,9 @@ class TerminationCfg:
 @dataclass
 class ObsCfg:
     # Phase 2 histories, one per drone, in env steps (0 disables; Phase 1 needs neither).
-    # Both feed the adaptation module phi (RMA: 0.5 s = 125 steps at 250 Hz). Once the
+    # Both feed the adaptation module phi (RMA: 0.5 s = 50 steps at 100 Hz). Once the
     # randomized transport delay is on, both must cover the longest
-    # delay (~3 s = 750 steps at 250 Hz, or a downsampled window / GRU; README "Planned").
+    # delay (~3 s = 300 steps, or a downsampled window / GRU; README "Planned").
     bottom_history_len: int = 0
     top_history_len: int = 0
 
@@ -357,10 +363,8 @@ class AdaptationCfg:
     """phi: per-drone 2-layer MLP step embedding -> both drones stacked as channels ->
     1-D CNN over time -> linear -> z_hat (RMA)."""
     embed_dim: int = 32                 # per drone -> 64 input channels
-    # (out_channels, kernel, stride). RMA: (32, 8, 4), (32, 5, 1), (32, 5, 1) over 50 steps
-    # at 100 Hz. First layer x 2.5 keeps its 80 ms kernel / 40 ms stride at 250 Hz, so 125
-    # steps give RMA's lengths 11 -> 7 -> 3.
-    conv: tuple[tuple[int, int, int], ...] = ((32, 20, 10), (32, 5, 1), (32, 5, 1))
+    # (out_channels, kernel, stride), RMA's: 50 steps -> 11 -> 7 -> 3
+    conv: tuple[tuple[int, int, int], ...] = ((32, 8, 4), (32, 5, 1), (32, 5, 1))
     activation: str = "elu"
 
 
@@ -369,13 +373,12 @@ class AdaptationCfg:
 # ---------------------------------------------------------------------------
 @dataclass
 class PPOCfg:
-    """rsl_rl PPO defaults; gamma / lam keep their horizon in seconds at 250 Hz
-    (x_250Hz = x_100Hz ** 0.4)."""
-    gamma: float = 0.996          # 0.99 ** 0.4
-    lam: float = 0.98             # 0.95 ** 0.4
+    """rsl_rl PPO defaults (tuned for 100 Hz)."""
+    gamma: float = 0.99
+    lam: float = 0.95
     clip: float = 0.2
     epochs: int = 5
-    minibatches: int = 4          # 4096 envs x 60 steps / 4 = 61 440 samples each
+    minibatches: int = 4          # 4096 envs x 24 steps / 4 = 24 576 samples each
     lr: float = 1e-3
     schedule: str = "adaptive"    # "adaptive": lr follows the KL | "fixed"
     desired_kl: float = 0.01
@@ -397,8 +400,9 @@ class Phase1Cfg:
     encoder: EncoderCfg = field(default_factory=EncoderCfg)
     ppo: PPOCfg = field(default_factory=PPOCfg)
     iterations: int = 1000
-    rollout_steps: int = 60       # 0.24 s at 250 Hz (24 steps at 100 Hz before)
+    rollout_steps: int = 24       # 0.24 s
     save_interval: int = 50       # iterations
+    snapshot_interval: int = 500  # also keep model_<it>.pt every this many iterations, 0 = off
     seed: int = 0
     log_dir: str = "runs/phase1"
     checkpoint: str = "runs/phase1/model.pt"
@@ -410,16 +414,15 @@ class Phase2Cfg:
 
         z_hat_t = phi(bottom history, top history)  ~  z_t = mu(e_t)   (mu frozen)
 
-    Rates (2026-11-19): the policy acts every env step (250 Hz); phi refreshes z_hat every
-    `adaptation_decimation` = 2 steps (125 Hz, fast enough for the downwash in e_t) and
-    the policy reuses the latest z_hat in between, in training rollouts too. Histories:
-    0.5 s = 125 steps, as in RMA.
+    Rates: the policy acts every env step (100 Hz); phi refreshes z_hat every
+    `adaptation_decimation` = 2 steps (50 Hz) and the policy reuses the latest z_hat in
+    between, in training rollouts too. Histories: 0.5 s = 50 steps, as in RMA.
     """
     env: EnvCfg = field(default_factory=lambda: EnvCfg(
-        obs=ObsCfg(bottom_history_len=125, top_history_len=125)))
+        obs=ObsCfg(bottom_history_len=50, top_history_len=50)))
     adaptation_decimation: int = 2
     adaptation: AdaptationCfg = field(default_factory=AdaptationCfg)
-    phase1_checkpoint: str = "runs/phase1_circles/model.pt"
+    phase1_checkpoint: str = "runs/phase1_default/model.pt"
     iterations: int = 1000
     rollout_steps: int = 20       # one Adam step per rollout: 20 x 4096 = 82k samples (RMA: 80k)
     lr: float = 5e-4

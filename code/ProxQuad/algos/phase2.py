@@ -8,8 +8,8 @@ On-policy data collection (DAgger-like, as in RMA): roll out the frozen base pol
 driven by z_hat_t from the CURRENT phi (not by z_t), so phi is trained on the states
 its own estimation errors lead to.
 
-Rates: pi acts every env step (250 Hz); phi refreshes z_hat every
-cfg.adaptation_decimation = 2 steps (125 Hz) and for envs that just reset; pi reuses the
+Rates: pi acts every env step (100 Hz); phi refreshes z_hat every
+cfg.adaptation_decimation = 2 steps (50 Hz) and for envs that just reset; pi reuses the
 latest z_hat in between.
 
 Training (RMA Algorithm 1): phi runs with grad at every step, each step's loss is

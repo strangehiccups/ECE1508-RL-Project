@@ -95,25 +95,7 @@ class Phase1Trainer:
 
 
     def update(self) -> dict[str, float]:
-        """PPO on self.storage; returns mean diagnostics for log().
-
-        For each minibatch of storage.minibatches(ppo.minibatches, ppo.epochs):
-          1. With grad: z = self.encoder(mb["obs"]["priv"]) (mu learns through pi's loss),
-             dist = self.policy(mb["obs"], z), value = self.critic(mb["obs"]).
-          2. KL(old || new) of the diagonal Gaussians, closed form from mb["action_mean"],
-             mb["action_std"], dist.mean, dist.stddev; summed over actions, mean over the
-             batch. schedule "adaptive": lr / 1.5 if kl > 2 desired_kl, lr x 1.5 if
-             kl < desired_kl / 2, clamped to lr_bounds; write it into self.opt.param_groups.
-          3. ratio = exp(dist.log_prob(mb["actions"]) - mb["log_probs"])
-             surrogate = -min(ratio A, clamp(ratio, 1 - clip, 1 + clip) A).mean()
-          4. value loss = (value - returns)^2; if clip_value_loss, also with
-             value_clipped = values + clamp(value - values, -clip, clip), take the max.
-          5. loss = surrogate + value_coef value_loss - entropy_coef dist.entropy().mean()
-          6. zero_grad, backward, clip_grad_norm_ on self.actor_params and on
-             self.critic_params separately (max_grad_norm), step.
-        Return e.g. surrogate, value_loss, entropy, kl, lr, clip_fraction (share of
-        |ratio - 1| > clip).
-        """
+        """PPO on self.storage; returns mean diagnostics for log()."""
         
         ppo = self.cfg.ppo
         sums, n = {"surrogate": 0.0, "value_loss": 0.0, "entropy": 0.0, "kl": 0.0, "clip_fraction": 0.0}, 0  # Track results for each minibatch
@@ -293,3 +275,5 @@ class Phase1Trainer:
             self.log(it, stats, t1 - t0, time.perf_counter() - t1)
             if (it + 1) % self.cfg.save_interval == 0 or it + 1 == self.cfg.iterations:
                 self.save(self.cfg.checkpoint)
+            if self.cfg.snapshot_interval and (it + 1) % self.cfg.snapshot_interval == 0:
+                self.save(str(Path(self.cfg.checkpoint).with_name(f"model_{it + 1}.pt")))

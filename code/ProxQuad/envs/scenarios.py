@@ -241,9 +241,12 @@ class Scenarios:
         return FlatRef(pos=pos, vel=vel, acc=acc, jerk=jerk)
 
     def start_state(self, ids: torch.Tensor):
-        """(bottom pos, bottom vel, top pos, top vel) at t = 0 for envs ids. The top drone
-        starts on its reference, the bottom drone around its reference with uniform noise,
-        redrawn where it would start too close to the top drone."""
+        """(bottom pos, bottom vel, top pos, top vel) at t = 0 for envs ids. The bottom drone
+        starts around its reference with uniform noise, redrawn where it would be too close to
+        the top drone's reference. The top drone starts at its reference, moved sideways
+        (away from the bottom drone, at its reference height) to at least top_start_dxy from
+        the bottom drone's start, so the bottom drone starts out of the wake; its controller
+        flies it in."""
         b, k, dev = self.cfg.bottom, len(ids), self.dev
         t = torch.zeros(self.n, device=dev)
         bot, top = self.bottom_reference(t), self.top_reference(t)
@@ -256,7 +259,14 @@ class Scenarios:
                 break
             off[bad] = noise(b.init_pos_noise, int(bad.sum()))
         off[self._too_close(top_p - bot_p - off)] = 0.0
-        return bot_p + off, bot.vel[ids] + noise(b.init_vel_noise, k), top_p, top.vel[ids]
+        bot_s, top_s = bot_p + off, top_p.clone()
+        d = top_p[:, :2] - bot_s[:, :2]
+        r = d.norm(dim=-1, keepdim=True)
+        psi = 2 * math.pi * torch.rand(k, device=dev)
+        u = torch.where(r > 1e-3, d / r.clamp_min(1e-3), torch.stack([psi.cos(), psi.sin()], -1))
+        near = r[:, 0] < self.cfg.top_start_dxy
+        top_s[near, :2] = bot_s[near, :2] + self.cfg.top_start_dxy * u[near]
+        return bot_s, bot.vel[ids] + noise(b.init_vel_noise, k), top_s, top.vel[ids]
 
     def _too_close(self, d: torch.Tensor) -> torch.Tensor:
         """d = p_top - p_bottom (k, 3): inside the collision ellipsoid x start_clearance."""

@@ -43,15 +43,16 @@ ProxQuad/
 │   ├── history.py           Phase 2 history buffers
 │   └── aero/                downwash: wake model + rotor model + drag + turbulence
 ├── models/                  μ, π (+ optional spectral norm) + critic, φ
-├── algos/                   phase1.py + storage.py (PPO), phase2.py (stub)
-├── eval/                    controllers, seeded rollouts, metrics, report (any phase)
+├── algos/                   phase1.py + storage.py (PPO), phase2.py (φ regression)
+├── eval/                    controllers, seeded rollouts, metrics, report, make_figures
 ├── utils/                   rotation math, running normalizer
-└── scripts/                 smoke_test, inspect_downwash, view_episode, train_phase1/2, evaluate,
-                             stress
+├── scripts/                 train_phase1/2, evaluate, view_episode
+└── docs/figures/<run>/      report figures of each run (eval/make_figures.py)
 ```
 
-Run from `code/`: `python -m ProxQuad.scripts.smoke_test`, `python -m ProxQuad.scripts.inspect_downwash`.
-Watch an episode with the downwash drawn: `python -m ProxQuad.scripts.view_episode --scenario
+The whole pipeline (setup, both phases, evaluation, figures, videos) runs from the
+notebook `code/main.ipynb`, which calls the scripts below; `QUICK = True` checks it in
+about 6 min. Run from `code/`. Watch an episode with the downwash drawn: `python -m ProxQuad.scripts.view_episode --scenario
 hover_over` (live window), or add `--video runs/videos/hover.mp4` to record an MP4 (works
 headless over SSH). The bottom drone is flown by the geometric controller, or by a trained
 policy with `--checkpoint runs/<name>/model.pt`. Evaluate a checkpoint on all scenarios:
@@ -65,13 +66,18 @@ Confirmed 2026-11-18 (simulation first; hardware questions deferred):
 - Motors: plain thrust curve, **no rotor delay** for now. The dev_CCM rotor-lag model is
   implemented behind `MotorCfg.rotor_lag` (off); turning it on also adds rotor speeds and
   λ to e_t, since the lag makes (x_t, a_{t-1}) non-Markov.
-- Rates (2026-11-19, was 100 Hz / 10 Hz as in RMA): policy **250 Hz** (2 × 2 ms physics),
-  adaptation module **125 Hz** (every 2 policy steps; 100 Hz is not a whole number of
-  4 ms steps) with the policy reusing the latest ẑ in between, histories 0.5 s = 125
-  steps. Rewards are per second × dt, so returns do not depend on the rate; rollouts 60
-  steps; discount for the chosen algorithm: γ_250 = γ_100^0.4. Physics cost per simulated
-  second is unchanged; the per-control-step work (aero, controller, obs, policy) runs 2.5×
-  as often.
+- Rates (2026-11-27; RMA's 100 / 10 Hz until 2026-11-19, then 250 / 125 Hz): policy
+  **100 Hz** (5 × 2 ms physics), adaptation module **50 Hz** (every 2 policy steps) with
+  the policy reusing the latest ẑ in between, histories 0.5 s = 50 steps. Rewards are per
+  second × dt, so returns do not depend on the rate; Phase 1 rollouts 24 steps (0.24 s, as
+  before); γ = 0.99, λ = 0.95 keep the 1 s / 0.2 s horizons of 0.996 / 0.98 at 250 Hz.
+  Back to 100 Hz because this branch (the submission) is simulation only: per training
+  iteration Phase 1 takes 0.44 s instead of 1.00 s, Phase 2 0.42 s instead of 0.80 s
+  (RTX 4070, 4096 envs, measured 2026-11-27). φ at 50 Hz rather than RMA's 10 Hz: z
+  carries the per-rotor thrust loss, which changes within tens of ms at a wake onset, and
+  π's measured advantage over the UDE was reacting ~60 ms faster there; the φ rate costs
+  no training time (Phase 2 runs φ every step), and other hold rates can be compared at
+  evaluation.
 - Bottom drone: **pure RL**, no base controller. A residual mode on a geometric
   controller is planned (below).
 - Bottom drone's task (2026-11-20): track a **flat-output reference** (`FlatRef`: pos,
@@ -106,8 +112,8 @@ Confirmed 2026-11-18 (simulation first; hardware questions deferred):
   rate from a random phase (crossings every πr/v at a closing speed of 2v). Exact vel, acc and
   jerk, so π gets R_ref and ω_ref. No thrust-magnitude input (horizontal circles change
   |acc + g|/g by < 3 %), so the obs layout and the networks are unchanged. The bottom drone
-  starts level (brief transient up to the reference tilt). Off by default (the default mix
-  stays the 4 original scenarios); `train_phase1 --with-circles` uses hover_over /
+  starts level (brief transient up to the reference tilt). Off by default at first
+  (now in the config mix, see "Training setup"); `train_phase1 --with-circles` used hover_over /
   pass_over / approach_hover_leave 0.2, far 0.1, circle_same / circle_opposite 0.15. With
   no circle enabled, `bottom_reference` keeps the set-point path (acc = None).
 - Figure-8 scenarios (2026-11-21, `Figure8Cfg`): `figure8_same` and `figure8_opposite`,
@@ -137,10 +143,13 @@ Confirmed 2026-11-18 (simulation first; hardware questions deferred):
   plain controller, 17–36 cm, only showed the cost of not estimating at all).
 - Evaluation (2026-11-21, `eval/` + `scripts/evaluate.py`): every controller (policy,
   geometric baseline, z ablations; Phase 2's φ policy later) flies the same seeded episodes,
-  one per env. Metrics per scenario: crashes, return, position / velocity / rate RMS,
-  tilt and yaw error, action rate, saturation, and position / tilt error binned by the
-  minimum rotor thrust ratio (wake strength, no single threshold). Tracking metrics skip
-  the first 2 s (start transient). Results log: `CLAUDE.md`.
+  one per env. Tracking metrics skip the first 2 s (start transient). Results log:
+  `CLAUDE.md`. Metrics per scenario, trimmed 2026-11-27: crash % (and per reason), position
+  RMS (mean / p95 / max over episodes), action rate |aₜ − aₜ₋₁|, motor saturation %,
+  ‖ẑ − z‖² (Phase 2), and position RMS binned by the minimum rotor thrust ratio (wake
+  strength, no single threshold). Dropped then: return, episode length, peak position
+  error, velocity / rate / tilt / yaw RMS, collision margin, tilt per wake bin, stochastic
+  actions and the plain geometric controller (`view_episode` still flies it).
   Phase 2 (`--phase 2`, 2026-11-22): `Phase2Policy` flies π on ẑ at the deployment rates
   (π every step; φ every `adaptation_decimation` = 2 steps and at each episode's first
   step, ẑ held in between) and records ‖ẑ − μ(e_t)‖² per step; on the same episodes the
@@ -148,27 +157,73 @@ Confirmed 2026-11-18 (simulation first; hardware questions deferred):
 - Evaluation metrics, added 2026-11-22 (`eval/metrics.py`, `ENC`). Episode RMS dilutes
   short wake encounters, so per encounter as well: an encounter is a span where the mean
   rotor thrust loss exceeds 2 % (gaps < 0.2 s merged) that reaches 5 %; onset = first step
-  above 5 %, onsets before the 2 s settle time skipped. Metrics: onset peak (max position
-  error over 1 s from the onset), exit peak (1 s after the wake leaves), recovery time (from
-  the wake leaving until the error stays below 1 cm for 0.25 s; share recovered reported),
-  and the lead of the collective command over the thrust loss: both averaged over the
-  onsets (−0.5 to +1 s, `<scenario>_onset.png`), lead = difference of their 50 %-rise
-  times (> 0: the command rises first; tests whether π acts before the sag). Plus the
-  closest approach to the collision ellipsoid per episode, `margin_min` = √((dxy/r_xy)² +
-  (dz/r_z)²) − 1 (0 = contact), reported as p5 over episodes.
-- Stress tests (2026-11-22, `scripts/stress.py`, replaces the scratchpad OOD scripts):
-  named conditions × controllers on paired episodes for a Phase 2 checkpoint: π on ẑ, π on
-  the true z, geometric+UDE at several filter pairs (best one reported per condition).
-  Conditions: nominal, randomization ×2, wake gain 2.5–3, gap 0.38–0.45 m, combined (gap
-  0.5–0.8 m, wake gain 2–3, randomization ×1.5).
+  above 5 %, onsets before the 2 s settle time skipped. Metrics: encounter count, onset
+  peak (max position error over 1 s from the onset; mean and p95), recovery time (from the
+  wake leaving until the error stays below 1 cm for 0.25 s; share recovered reported).
+  `<scenario>_onset.png` averages thrust loss, collective command and z error over the
+  onsets (−0.5 to +1 s). Exit peak, the command lead and the collision margin were dropped
+  2026-11-27 (the lead was unreliable where onsets are rare; the margin hardly separated
+  controllers outside the small-gap stress condition).
+- Evaluation set (2026-11-27, `code/main.ipynb`): hover_over (steady wake), pass_over (one
+  crossing), circle_opposite (repeated crossings, trained) and shuttle_under (sharp
+  crossings, unseen); π on ẑ, π on the true z, z = mean / z = 0 and geometric+UDE, 4096
+  envs. No no-downwash run. `eval/make_figures.py` draws per run, into
+  `docs/figures/<run>/`: position RMS per scenario (p95 whiskers) and per wake-strength bin,
+  encounter onset peak and recovery time (scenarios with ≥ 20 encounters), shuttle_under
+  onset averages (from `eval/onset.npz`, written by `evaluate.py`), the z ablation with the
+  share of the z gap φ closes, and training curves (Phase 1 return and crash rate, Phase 2
+  deployed ‖ẑ − z‖² / Var(z)). Fixed colour per controller across figures.
+- Training setup (2026-11-28): the scenario mix lives in the config,
+  `TopPathCfg.scenario_probs` (weight per scenario, 0 = not used; no `--with-*` / `--sanity`
+  flags any more): hover_over / pass_over / approach_hover_leave 0.175, far 0.1,
+  circle_same / circle_opposite / shuttle_under 0.125, figure-8s 0. The shuttle joined
+  the mix because φ generalized worst to it (‖ẑ − z‖² 22 vs 4–13) and it held most of the
+  remaining start flips; it is no longer an unseen test. Crash penalty `RewardCfg.crash`
+  10 → 100 (2026-11-28): with γ = 0.99 at 100 Hz (~1 s horizon) a crash cost the policy only
+  ~110 discounted (lost survival ~100 + 10), and Phase 1 learned to trade start flips for
+  faster correction of the start offset (training crash rate rising late, position term
+  falling). An attitude penalty of 250 (instead of 50) was tried against the same flips: it
+  did not soften the start tilt (46°) and the run crashed 2.1 %, so `att` stays 50. With
+  crash 100 the run crashed 0.9 %, but training crashes still rose late in Phase 1 (log in
+  CLAUDE.md), so the reward trade is not the whole cause. Phase 1 keeps a snapshot
+  `model_<it>.pt` every `Phase1Cfg.snapshot_interval` = 500 iterations (2026-11-28), so
+  Phase 2 can start from the snapshot with the fewest crashes (crashes rank before
+  tracking). First use (2026-11-29): snapshots 500–2000 had no crashes in 16 384
+  episodes, 2500 / 3000 had 3 / 7; Phase 2 starts from 2000 (`main.ipynb`
+  `PHASE1_SNAPSHOT`), about 20 % worse tracking than 3000 (1.45 vs 1.18 cm, true z). Both
+  phases 3000 iterations, runs `runs/phase1_default`, `runs/phase2_default` (`main.ipynb`).
+- Top drone starts off to the side (2026-11-27, `ScenarioCfg.top_start_dxy` = 2.5 m): where
+  the top drone's reference at t = 0 is closer than 2.5 m sideways to the bottom drone's
+  start, the top drone starts at its reference height, moved away from the bottom drone to
+  2.5 m (random direction if overhead), and its geometric controller flies it in; its
+  reference is unchanged, so hover_over now begins like a fast approach (from ~2 m: peak
+  2.0 m/s, 25° tilt, no overshoot, within 5 cm after 2.7 s; the wake reaches the bottom
+  drone at ~0.8 s). The bottom drone's start offset keeps its range. Every scenario starts
+  out of the wake (2.5 m: none of 65 k measured starts in the wake). Before, the drone
+  appeared inside a developed wake with its rotors at nominal hover speed: on the first
+  step 8.7 % of hover_over starts had a rotor below 0.2 thrust ratio (worst 0, BEMT with a
+  slowed rotor in a strong inflow), π learned from these impulses, and start flips were
+  4–5× more likely above the reference inside the wake. Tried and dropped: a wake build-up
+  ramp (unphysical) and a 2 m vertical start gap (the model's wake barely decays over 2 m:
+  mean min-rotor ratio 0.81 vs 0.78; still 3.8 % first-step collapses). Affects every phase
+  and the evaluation.
+- φ's histories start full (2026-11-27; zero-padded before): every slot holds the reset
+  step, the start state with the hover command, as if the drone had hovered there for
+  0.5 s (as on dev_RMA). With zeros φ saw an impossible state (zero rotation matrix, motors
+  off) during the start transient; 204 of 437 start crashes of π on ẑ were survived by the
+  true z. Phase 2 and its evaluation only.
+- Stress tests (2026-11-22, removed 2026-11-27): Phase 2 checkpoint vs geometric+UDE at
+  several filter pairs under randomization ×2, wake gain 2.5–3, gap 0.38–0.45 m and a
+  combined condition. Results stay in the `CLAUDE.md` log; the script is in git history
+  (`scripts/stress.py`, commit 262c1a6).
 - Shuttle scenario (2026-11-22, `ShuttleCfg`): `shuttle_under`, the top drone holds dz
   above a horizontal line through the target (offset ±0.3 m along, 0–0.4 m across, usual
   sway); the bottom drone flies a sin(θ₀ + ωt) along it, a ∈ 1.5–2.5 m, peak speed
   1.0–2.0 m/s at the crossing (peak acc ≤ 2.7 m/s², ~15°; 2–6 crossings per episode).
   The wake is steady, so the instantaneous wake model holds, but the encounters are
   sharp: ~0.75–1 s through the wake and ~0.2–0.35 s across a single rotor's jet edge,
-  where the UDE's first-order filter cancels the least. Not in any training mix
-  (evaluated unseen); run with `--no-downwash` too, so the wake's cost per controller is
+  where the UDE's first-order filter cancels the least. Unseen in training until
+  2026-11-28, now in the mix ("Training setup"); run with `--no-downwash` too, so the wake's cost per controller is
   separated from tracking a faster path. Appended to `SCENARIOS` (indices unchanged).
 - Downwash: analytic model.
 - Rotor model (2026-11-20): **BEMT** (option B), not the linear efficiency law (option A,
@@ -209,8 +264,8 @@ the top drone directly) would compensate for downwash that has not arrived yet. 
   with their arrival (bottom history). Center the range on a delay measured in flight
   (top drone passes over a hovering bottom drone; time the onset of thrust loss).
 - Ring buffer of the top drone's wake-source state per control step (rotor hubs, wake
-  axis, rotor thrusts), covering the longest scaled delay: 2.0 × 1.5 s ≈ 3 s = 750 steps
-  at 250 Hz (~125 MB at 4096 envs). Filled with the initial state at reset (steady wake, as if the
+  axis, rotor thrusts), covering the longest scaled delay: 2.0 × 1.5 s ≈ 3 s = 300 steps
+  at 100 Hz (~50 MB at 4096 envs). Filled with the initial state at reset (steady wake, as if the
   top drone had always been there).
 - Per evaluation point (4 bottom rotors + CoM): τ from the closed form above with the
   episode's spread / gain and s_τ, then evaluate the Gaussian jet with the top state at
@@ -219,8 +274,8 @@ the top drone directly) would compensate for downwash that has not arrived yet. 
   the top drone after emission. (Wake skew behind a moving top drone is the other big
   timing error; candidate for randomization too.)
 - e_t: the downwash entries become the delayed values.
-- Consequence for φ: the histories must cover the longest delay (~3 s = 750 steps at
-  250 Hz, or a downsampled window, or the GRU below); the 0.5 s RMA window is not enough.
+- Consequence for φ: the histories must cover the longest delay (~3 s = 300 steps at
+  100 Hz, or a downsampled window, or the GRU below); the 0.5 s RMA window is not enough.
 - Validation: thrust-ratio step response as the top drone moves over, against s_τ · t(s);
   and the Phase 2 policy with s_τ outside the training range (e.g. 2.5): measure early
   compensation (climb before the wake arrives).
@@ -268,9 +323,8 @@ Networks (2026-11-20, `models/`, sizes in `PolicyCfg` / `CriticCfg` / `EncoderCf
   e_t, not μ, so the value loss does not shape z.
 - φ: per-step 2-layer MLP embedding (32) **per drone**, the two stacked as 64 channels,
   then RMA's 3 × 1-D conv → flatten → linear. Every conv layer mixes both drones at each
-  time step (telling mass from wake needs their correlation). First conv kernel / stride
-  8 / 4 → 20 / 10 keeps RMA's 80 ms / 40 ms at 250 Hz; 125 steps give RMA's lengths
-  11 → 7 → 3.
+  time step (telling mass from wake needs their correlation). Conv layers as RMA's
+  (kernel / stride 8 / 4, then 5 / 1 twice); 50 steps give lengths 11 → 7 → 3.
 - Normalizers (`utils.normalizer.RunningNorm`, an nn.Module) live inside each network, so
   checkpoints carry them. Phase 1 updates μ's, π's and the critic's from each rollout
   (`Phase1Trainer.update_norms`); Phase 2 freezes them and updates only φ's.
@@ -299,10 +353,9 @@ simulators. Skeleton: `Phase1Trainer` (`algos/phase1.py`), `RolloutStorage`
 - Time-outs: the env resets inside `step()` and does not return the last obs, so the
   value is bootstrapped with V(s_t) (rsl_rl's approximation): r_t += γ V(s_t).
 - One Adam over all parameters, gradients clipped per network: the critic's targets are
-  ~100 at γ = 0.996 (0.4 per step in hover), so its gradients would dominate a shared norm.
+  ~100 at γ = 0.99 (1 per step in hover), so its gradients would dominate a shared norm.
 - Defaults from rsl_rl (5 epochs × 4 minibatches, clip 0.2, lr 1e-3 adaptive on
-  KL = 0.01, entropy 0.005, clipped value loss); γ = 0.99^0.4, λ = 0.95^0.4 for 250 Hz.
-- Sanity run first: `train_phase1 --sanity` (aero off, top drone always far: plain hover).
+  KL = 0.01, entropy 0.005, clipped value loss); γ = 0.99, λ = 0.95 at 100 Hz.
 
 Phase 2 training (2026-11-22): **RMA's method** (paper §III-B, §IV-B, supplement
 Algorithm 1), `Phase2Trainer` (`algos/phase2.py`).
@@ -325,8 +378,8 @@ Algorithm 1), `Phase2Trainer` (`algos/phase2.py`).
 - Logged: training MSE, the MSE of the ẑ π acted on (deployed error), both also relative
   to Var(z), and episode return / crashes under ẑ (Phase 1 with z: ~1440).
 - Checkpoint is self-contained: φ, μ, π and both phases' configs. Teacher by default
-  `runs/phase1_circles`; `train_phase2` takes the same scenario-mix flags as Phase 1
-  (train φ on the teacher's mix).
+  `runs/phase1_default`; both phases read the scenario mix from the same config, so φ
+  trains on the teacher's mix.
 
 Planned (not yet): **residual mode** (2026-11-20, deferred by the user). `ActionCfg.mode`
 = "direct" | "residual". Residual: a geometric controller on the bottom drone with
@@ -361,7 +414,7 @@ window, and measuring the delay means pairing events seconds apart. Design:
 - Each step's [bottom step, top step] → small per-step MLP embedding → **GRU**, hidden state
   carried across steps and reset at episode start → ẑ_t; optionally a short 1-D CNN over
   the recent window alongside, for the fast-changing downwash part of z. The GRU ingests
-  every policy step (250 Hz, one GRU step each); ẑ is read out at φ's rate (125 Hz).
+  every policy step (100 Hz, one GRU step each); ẑ is read out at φ's rate (50 Hz).
 - If z is later split (e.g. drone vs wake heads, for ablations), the drone part must still
   be able to discount the wake (a sag is mass or wake): it needs the top drone's data or
   the wake estimate as input.
@@ -411,8 +464,7 @@ Cost at 4096 envs: 0.8–1.0 ms per control step for any variant, vs 2.1 ms for 
 CFD-grade models cannot run in the loop. They (or flight data) are for calibrating this
 model or fitting the learned-surrogate stub (`surrogate.py`).
 
-**Calibration needed.** `inspect_downwash` prints lift loss and tilt torque on a
-separation grid. With current defaults (rotor jets, BEMT, random parameters at their
+**Calibration needed.** With current defaults (rotor jets, BEMT, random parameters at their
 midpoints) the lift loss is still 13–16 % of weight at 3 m below and within 0.5 m
 laterally (8–23 % on-axis over the speed-gain range), which is probably too long-ranged.
 Needs reference data (published measurements or our own flights); the data should set

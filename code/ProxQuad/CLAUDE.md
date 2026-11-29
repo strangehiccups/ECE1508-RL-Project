@@ -5,24 +5,37 @@ the results log. `runs/` is gitignored, so results live only on this machine and
 
 ## Running (from `code/`)
 
-The venv is `code/.venv`; run through `uv` with `PYTHONPATH=$PWD`.
+The venv is `code/.venv` (`uv sync`); run through `uv` with `PYTHONPATH=$PWD`.
 
-- Train: `PYTHONPATH=$PWD uv run python -m ProxQuad.scripts.train_phase1 --log-dir runs/<name> [--iterations N] [--with-circles | --with-figure8] [--sanity]`
-- Train Phase 2 (φ): `PYTHONPATH=$PWD uv run python -m ProxQuad.scripts.train_phase2 --phase1 runs/<phase1>/model.pt --log-dir runs/<name> [--with-circles | --with-figure8] [--iterations N]`
-  (use the teacher's scenario mix; `collect_and_update` still to be written)
-- Evaluate: `PYTHONPATH=$PWD uv run python -m ProxQuad.scripts.evaluate --checkpoint runs/<name>/model.pt [--phase 2] [--ablate-z] [--scenarios ...] [--no-downwash] [--plain-geometric]`
-  writes `runs/<name>/eval/` (summary.json, summary.csv, PNGs incl. `<scenario>_onset.png`)
-- Stress tests (Phase 2 checkpoint vs geometric+UDE at several filter pairs): `PYTHONPATH=$PWD uv run python -m ProxQuad.scripts.stress --checkpoint runs/<phase2>/model.pt [--conditions ...] [--envs N]`
-  writes `runs/<phase2>/stress/` (stress.json, stress.csv)
+- Everything in order: `code/main.ipynb` (subprocess calls to the scripts below; a step is
+  skipped when its output exists, `FORCE = True` redoes it; `QUICK = True` checks the
+  pipeline in ~6 min, outputs in `runs/quick_*`)
+
+- Train: `PYTHONPATH=$PWD uv run python -m ProxQuad.scripts.train_phase1 --log-dir runs/<name> [--iterations N] [--num-envs N]`
+- Train Phase 2 (φ): `PYTHONPATH=$PWD uv run python -m ProxQuad.scripts.train_phase2 --phase1 runs/<phase1>/model.pt --log-dir runs/<name> [--iterations N]`
+  The scenario mix (both phases) and all settings are in `configs/default.py`
+  (`TopPathCfg.scenario_probs`, 0 = not used); no mix flags since 2026-11-28.
+  Current models: `runs/phase1_default`, `runs/phase2_default` (made by `main.ipynb`).
+  Phase 1 also keeps `model_<it>.pt` every `Phase1Cfg.snapshot_interval` (500) iterations;
+  `main.ipynb`'s `PHASE1_SNAPSHOT` picks the one Phase 2 starts from (None = final
+  `model.pt`). Pick by crashes first, tracking second: evaluate each snapshot with
+  `evaluate --phase 1 --no-baseline --seed 0..3` (16 k episodes resolve ~0.01 %).
+- Evaluate: `PYTHONPATH=$PWD uv run python -m ProxQuad.scripts.evaluate --checkpoint runs/<name>/model.pt [--phase 2] [--ablate-z] [--scenarios ...] [--no-downwash]`
+  writes `runs/<name>/eval/` (summary.json, summary.csv, onset.npz, PNGs incl. `<scenario>_onset.png`).
+  Metrics trimmed 2026-11-27 (README, "Evaluation"); log entries before that report
+  metrics the code no longer computes. `scripts/stress.py` was removed the same day.
 - Video: `PYTHONPATH=$PWD uv run python -m ProxQuad.scripts.view_episode --checkpoint runs/<name>/model.pt --scenario <s> --video out.mp4`
   (the live viewer without `--video` opens a window: give the user the command, don't leave it running)
+- Report figures: `PYTHONPATH=$PWD uv run python -m ProxQuad.eval.make_figures --run runs/<phase2> [--phase1 runs/<phase1>]`
+  writes `ProxQuad/docs/figures/<phase2>/` (needs the Phase 2 eval with `--ablate-z`)
 - TensorBoard: `uv run tensorboard --logdir runs/<name>`
 
 Scenarios (`envs/scenarios.py`, in `SCENARIOS` order): hover_over, pass_over,
 approach_hover_leave, far, circle_same, circle_opposite, figure8_same, figure8_opposite,
-shuttle_under. The default training mix uses the first 4; `--with-circles` adds the circles
-and `--with-figure8` adds circles and figure-8s (mixes in `scripts/train_phase1.py`);
-shuttle_under is in no mix. Evaluation and `view_episode --scenario` cover all 9. Results
+shuttle_under. The training mix is `TopPathCfg.scenario_probs` (since 2026-11-28: all but
+the figure-8s; before, `--with-circles` / `--with-figure8` flags picked mixes from
+`scripts/train_phase1.py` and shuttle_under was in none). Evaluation and `view_episode
+--scenario` cover all 9. Results
 below that list 6 or 8 scenarios predate the figure-8s / the shuttle; re-evaluating a
 checkpoint adds them (unseen). Adding the shuttle (2026-11-22) changed the random draws
 per episode, so seed-0 episodes from then on differ from those in earlier tables.
@@ -436,3 +449,324 @@ Next candidates: a yaw term in the reward (if yaw matters on hardware), the rese
 thrust-ratio dip in the aero model, an integral term for the geometric baseline, and more
 seeds before drawing finer conclusions. Then Phase 2 (φ), with the circle model as the
 Phase 1 teacher.
+
+### 2026-11-27 · back to 100 Hz / 50 Hz, runs cleared
+
+Every result above ran at 250 Hz (policy) / 125 Hz (φ). Their checkpoints are gone (`runs/`
+cleared 2026-11-27; it held only dev_RMA's hifi runs by then), so the submission models
+must be retrained. Config changes: README, "Rates".
+
+Seconds per training iteration, RTX 4070 (Phase 1 at equal simulated time per iteration):
+
+| | 250 / 125 Hz | 100 / 50 Hz, 4096 envs | 100 Hz, 8192 envs × 12 steps |
+|---|---|---|---|
+| Phase 1 | 1.00 (60 steps) | 0.44 (24 steps) | 0.30 |
+| Phase 2 (20 steps) | 0.80 | 0.42 | – |
+
+geometric+UDE at 100 Hz (2048 envs, all 9 scenarios, seed 0; position RMS cm, 0 crashes):
+hover_over 2.52, pass_over 1.31, approach_hover_leave 1.88, far 0.12, circle_same 2.93,
+circle_opposite 2.09, figure8_same 2.90, figure8_opposite 1.89, shuttle_under 2.72, all
+2.04 (p95 4.13); onset peak p95 6.54 cm. At 250 Hz (4096 envs, other draws): all 1.86,
+shuttle 2.30. One 15 s evaluation rollout takes 34 s.
+
+### 2026-11-27 · phase1_circles + phase2_circles at 100 / 50 Hz (`main.ipynb`, full run)
+
+Training (notebook defaults): Phase 1 `--with-circles`, 1500 iterations × 4096 envs × 24
+steps (147 M samples), 21 min; Phase 2 2000 iterations × 20 steps, 26 min. Both ~2× the
+idle-GPU time: a MARL job (`Stage1-Bi-rmappo…`) shared the GPU. Phase 1: no crashes from
+iteration ~100, return ~1430 at the end and still creeping up. Phase 2 MSE / Var(z): 0.45
+(250), 0.25 (1000), 0.227 (1500), 0.196 (2000), still falling (250 Hz, 3000 its: 0.136);
+deployed error = training error (50 Hz hold costs nothing). Total notebook 55 min.
+
+Evaluation (4096 envs, hover_over / pass_over / circle_opposite / shuttle_under, seed 0;
+`runs/phase2_circles/eval/`, figures `docs/figures/phase2_circles/`). Position RMS cm;
+in brackets the 250 Hz eval_metrics run (phase2_circles_3000, other draws):
+
+| scenario | π on ẑ | π on true z | z = mean | z = 0 | geometric+UDE | ‖ẑ − z‖² |
+|---|---|---|---|---|---|---|
+| hover_over | 2.23 (1.78) | 2.26 (1.76) | 5.06 | 6.02 | 2.48 (2.44) | 9.8 |
+| pass_over | 1.07 (0.77) | 1.06 (0.76) | 4.50 | 5.93 | 1.29 (1.25) | 3.8 |
+| circle_opposite | 1.92 (1.21) | 1.70 (1.15) | 4.83 | 6.50 | 2.08 (1.76) | 7.2 |
+| shuttle_under (unseen) | 2.85 (1.71) | 1.70 (1.32) | 4.54 | 5.98 | 2.69 (2.30) | 20.4 |
+| all | 2.02 | 1.68 | 4.73 | 6.10 | 2.14 | 10.4 |
+| crash % | 0.76 | 0.54 | 1.00 | 0.49 | 0 | |
+| onset peak p95 [cm] | 6.07 | 5.52 | 9.20 | 11.41 | 6.52 | |
+| recovery [s] (recovered) | 1.65 (59 %) | 0.83 (84 %) | 2.08 (5 %) | 2.71 (1 %) | 1.58 (33 %) | |
+
+Wake bins, all (none / 0.9–1 / 0.8–0.9 / 0.7–0.8 / < 0.7): π on ẑ 1.78 / 2.30 / 2.01 / 2.79 /
+3.90; true z 1.20 / 1.44 / 1.78 / 2.67 / 4.09; UDE 1.54 / 2.26 / 2.09 / 3.38 / 5.73 cm.
+
+Findings:
+- Crashes are back (250 Hz models: none): flips in 0.5–0.8 % of episodes for π on either
+  z, most in hover_over (1.6 % on ẑ). All 53 happen at t = 0.4–1.9 s, i.e. while
+  recovering from the randomized start state, many out of the wake: a Phase 1 issue, not
+  φ or the downwash. None in steady flight.
+- Tracking is 25–50 % worse than the 250 Hz models in every scenario (true z: 1.70 vs
+  1.15 cm on circle_opposite). Confounded: 100 Hz, and 3.3× fewer Phase 1 samples (0.75×
+  the simulated time) than phase1_circles' 2000 iterations at 250 Hz; Phase 2 also less
+  converged.
+- φ closes 89 % of the z = mean → true z gap overall, but generalizes badly to the unseen
+  shuttle: ‖ẑ − z‖² 20.4, position RMS 2.85 cm, worse than the UDE (2.69). The gap is out
+  of the wake (none bin 2.97 vs 1.04 cm with the true z): the fast shuttle motion in φ's
+  history is misread. In wake onsets π still holds height (sag ~0.3 cm vs ~3 cm for the
+  UDE, `shuttle_under_onset.png`).
+- π on ẑ still beats the UDE on hover_over, pass_over and circle_opposite, in onset peak
+  and in every wake bin except "none"; the margin grows with wake strength (< 0.7: 3.90 vs
+  5.73 cm).
+
+### 2026-11-27 · which start factors go with the crashes (phase2_circles)
+
+Scratchpad script `crash_factors.py`: 16 seeds × 4096 starts, the 4 eval scenarios, first
+4 s; π on ẑ 437 crashes (0.67 %), true z 348 (0.53 %), 98 % flips, at 0.3–2.5 s (median
+1.0 / 0.8 s). Paired: 233 both, 204 ẑ only, 115 true z only.
+
+Ranking (single-factor AUC; logistic regression odds ratio per SD, ẑ / true z):
+- start height offset p − p_ref (AUC 0.79 / 0.76, OR 4.2 / 3.5): crash % by quintile
+  0.20 0.18 0.15 0.51 2.29 (ẑ). Interaction with the wake: 0.2–0.3 m above the reference
+  inside the wake 4.96 / 3.35 %, out of the wake 0.68 / 0.66 %; below or near it 0.1–0.3 %.
+- lateral start offset (OR 1.8 / 2.4) and lateral start velocity (OR 1.3 / 1.5). Starts
+  > 0.1 m above and > 0.25 m sideways (15 % of starts) give half of all crashes.
+- starting in the wake: min rotor thrust ratio at t = 0 (OR 0.37 / 0.51 per SD up), top
+  drone horizontally close; scenarios hover_over and shuttle_under (OR 2.7–5 vs pass_over).
+- ẑ only: mass ratio (OR 1.40), mean motor factor (0.81), wake gain (1.29): episode
+  constants φ cannot read from the zero-padded history at the start. Roll/pitch inertia
+  (1.23 / 1.28) in both.
+- no effect: CoM offset, gusts, motor imbalance, yaw inertia, airframe drag.
+Crash dynamics: max tilt in the first 0.3 s ~15–22°, a ~1.5 Hz roll/pitch oscillation,
+tilt > 20° to crash ~0.4–0.5 s, motors saturated 11–20 % of the last 0.2 s.
+
+### 2026-11-27 · wake ramp + filled φ histories (env change; models not retrained yet)
+
+Check (2048 envs, hover_over, geometric+UDE): without the ramp, first step 8.7 % of envs
+have a rotor below 0.2 thrust ratio, worst 0.000; mean min-rotor ratio 0.77 → 0.65 → 0.74
+over steps 0–2. With `wake_ramp_s` 0.5: 1.000 at t = 0, 0.98 at 0.1 s, 0.90 at 0.25 s, 0.79
+at 0.5 s; worst over the first 0.1 s 0.96, none below 0.2 in the first second. History
+right after a reset: all 50 slots = [proprio_0, hover]; step 0 pushes a_0.
+
+The current phase2_circles models in the new env (crash_factors.py, 4 seeds × 4096, first
+4 s; φ was trained on zero-padded histories): π on ẑ 0.38 % (was 0.67 %), true z 0.31 %
+(0.53 %); hover_over 0.56 / 0.39 % (1.26 / 0.92 %); ẑ-only crashes 0.16 % of episodes
+(0.31 %). Still led by starts above the reference (top quintile 1.2 / 0.9 %).
+
+### 2026-11-27 · wake ramp dropped; top drone starts 2 m above (models not retrained yet)
+
+User: the wake ramp is unphysical, removed. Instead `ScenarioCfg.top_start_gap` = 2.0: the
+top drone starts at least 2 m above the bottom drone's reference and flies down to its own
+reference; bottom start offsets unchanged; history fill kept.
+
+Check (geometric+UDE): hover_over 2048 envs: gap 2.000 m at t = 0; top settles within 5 cm
+in 1.58 s median (p95 1.83), overshoot ≤ 0.1 cm, peak descent 0.71 m/s. Mean min-rotor
+ratio 0.81 at t = 0, 0.78 once held (the wake barely decays over 2 m); first step 3.8 % of
+envs below 0.2 (8.7 % with the old start), worst 0.000; 4.3 % below 0.2 at some point in
+4 s. All 9 scenarios, 15 s: 0 crashes, 2.04 cm (unchanged).
+
+Current phase2_circles models on the new start (crash_factors.py, 4 seeds): π on ẑ 1.59 %,
+true z 0.96 % (old start 0.67 / 0.53 %), pass_over too (0.64 / 0.34 %): π sees the top
+drone's state and never saw it descend at the start, so this says nothing about retrained
+models. Start height offset still leads (top quintile 5.65 / 3.48 %).
+
+### 2026-11-27 · top drone starts 2.5 m to the side instead (models not retrained yet)
+
+User: drop the 2 m vertical start; start the top drone at its reference height, ≥ 2.5 m
+sideways from the bottom drone (`ScenarioCfg.top_start_dxy`), flying in to its unchanged
+reference. History fill kept.
+
+Check (geometric+UDE): all 9 scenarios start with dxy ≥ 2.50 m, 0 % in the wake at t = 0,
+0 % with a rotor below 0.2 over the first 4 steps. hover_over (2048 envs): top starts 2.06 m
+from its reference, peak 2.04 m/s, peak tilt 25°, no overshoot, within 5 cm after 2.72 s
+(p95 2.85); the bottom drone enters the wake at 0.84 s (p5 0.74), mean min-rotor ratio 1.00
+(0.5 s), 0.90 (1 s), 0.79 (1.5 s). All 9 scenarios, 15 s: 0 crashes, 2.03 cm; encounters
+unchanged (hover_over's arrival is before the 2 s settle time).
+
+Current phase2_circles models on this start (crash_factors.py, 4 seeds × 4096, first 4 s):
+π on ẑ 0.20 % (old start 0.67 %), true z 0.16 % (0.53 %); hover_over 0.02 / 0.00 %
+(1.26 / 0.92 %); ẑ-only 10 episodes. Remaining crashes on the moving paths
+(circle_opposite 0.42 / 0.37 %, shuttle_under 0.26 / 0.24 %), led by the lateral start
+offset (AUC 0.81), no longer by the wake.
+
+### 2026-11-28 · phase1_circles + phase2_circles retrained, 3000 + 3000 iterations (`main.ipynb`)
+
+New env: top drone starts ≥ 2.5 m to the side, φ histories filled at reset; 100 / 50 Hz;
+`--with-circles`. 93 min in total (GPU shared with the user's MARL jobs, ~2× idle time):
+Phase 1 45 min, return 1437 (1000) → 1451 (1500) → 1460 (2950), no training crashes after
+~100; Phase 2 40 min, MSE / Var(z) 2.26 (0) → 0.30 (500) → 0.22 (1000) → 0.17 (1500) →
+0.156 (2000) → 0.140 (2950), deployed = training error.
+
+Evaluation (4096 envs, 4 scenarios, seed 0). Position RMS cm; in brackets the previous
+100 Hz run (1500 / 2000 its, old start):
+
+| scenario | π on ẑ | π on true z | z = mean | z = 0 | geometric+UDE | ‖ẑ − z‖² |
+|---|---|---|---|---|---|---|
+| hover_over | 1.34 (2.23) | 1.36 (2.26) | 3.02 | 3.68 | 2.46 | 12.5 |
+| pass_over | 0.62 (1.07) | 0.61 (1.06) | 2.55 | 3.38 | 1.29 | 3.8 |
+| circle_opposite | 1.03 (1.92) | 0.95 (1.70) | 2.81 | 3.83 | 2.08 | 5.9 |
+| shuttle_under (unseen) | 1.51 (2.85) | 1.01 (1.70) | 2.73 | 3.60 | 2.68 | 22.3 |
+| all | 1.13 (2.02) | 0.99 (1.68) | 2.78 | 3.62 | 2.14 | 11.2 |
+| crash % | 0.37 (0.76) | 0.34 (0.54) | 0.17 | 0.12 | 0 | |
+| onset peak p95 [cm] | 3.71 (6.07) | 3.62 (5.52) | 6.15 | 8.16 | 6.52 | |
+| recovery [s] (recovered) | 0.71 (91 %) | 0.21 (96 %) | 1.78 (18 %) | 2.10 (12 %) | 1.53 (32 %) | |
+
+Wake bins, all (none / 0.9–1 / 0.8–0.9 / 0.7–0.8 / < 0.7): π on ẑ 0.92 / 1.22 / 1.15 / 1.64 /
+2.29; true z 0.64 / 0.79 / 1.08 / 1.66 / 2.40; UDE 1.54 / 2.25 / 2.09 / 3.36 / 5.62 cm.
+
+Findings:
+- Tracking roughly halved against the previous 100 Hz run, and better than the 250 Hz
+  phase2_circles_3000 models in all four scenarios (ẑ: hover 1.78, pass 0.77, circle_opp
+  1.21, shuttle 1.71 cm there; other episode draws). π on ẑ beats the UDE in every
+  scenario (shuttle 1.51 vs 2.68), every wake bin and per encounter (onset peak p95 3.7 vs
+  6.5 cm, recovery 0.71 vs 1.53 s). φ closes 92 % of the z = mean → true z gap.
+- Crashes halved; none in hover_over and pass_over (was 1.6 / 0.1 %). Left:
+  circle_opposite 0.4 %, shuttle_under 1.0–1.1 % (unseen). crash_factors.py (4 seeds ×
+  4096, first 4 s): ẑ 0.27 %, true z 0.18 %, all before 1.5 s, led by the lateral start
+  offset (AUC 0.8; top quintile 0.88 / 0.52 %), not the wake. Flips start with an
+  aggressive correction (max tilt in the first 0.3 s ~44°), then a 2.3 Hz oscillation
+  with the motors saturated ~40 % of the last 0.2 s. π with z withheld crashes less
+  (0.12–0.17 %).
+- φ still generalizes worst to the unseen shuttle (‖ẑ − z‖² 22 vs 4–13; 1.51 vs 1.01 cm with
+  the true z). In wake onsets π holds height within ~0.2 cm, the UDE sags ~3 cm.
+
+### 2026-11-28 · phase1_default + phase2_default, 3000 + 3000 iterations (`main.ipynb`)
+
+Changes against the previous run: shuttle_under in the training mix (hover / pass /
+approach 0.175, far 0.1, circle_same / circle_opposite / shuttle 0.125, figure-8s 0; set
+in `TopPathCfg.scenario_probs`), `RewardCfg.att` 50 → 250. 68 min on an idle GPU:
+Phase 1 38 min, return 1367 (1000) → 1403 (1500) → 1423 (2000) → 1429 (2500) (not
+comparable with earlier returns, att weight changed); Phase 2 26 min, MSE / Var(z) 1.73 (0)
+→ 0.34 (500) → 0.25 (1000) → 0.20 (1500) → 0.18 (2000) → 0.154 (2950).
+
+Evaluation (4096 envs, 4 scenarios, seed 0). Position RMS cm; in brackets the previous
+run (phase2_circles, 2026-11-28):
+
+| scenario | π on ẑ | π on true z | z = mean | z = 0 | geometric+UDE | ‖ẑ − z‖² |
+|---|---|---|---|---|---|---|
+| hover_over | 1.57 (1.34) | 1.68 (1.36) | 3.88 | 5.31 | 2.46 | 12.6 (12.5) |
+| pass_over | 0.84 (0.62) | 0.86 (0.61) | 3.37 | 4.20 | 1.29 | 4.1 (3.8) |
+| circle_opposite | 1.39 (1.03) | 1.31 (0.95) | 3.62 | 4.59 | 2.08 | 6.9 (5.9) |
+| shuttle_under (now trained) | 1.19 (1.51) | 1.09 (1.01) | 3.44 | 4.42 | 2.68 | 9.0 (22.3) |
+| all | 1.25 (1.13) | 1.24 (0.99) | 3.58 | 4.64 | 2.14 | 8.2 (11.2) |
+| crash % | 2.1 (0.37) | 2.2 (0.34) | 2.2 | 1.9 | 0 | |
+| onset peak p95 [cm] | 3.56 (3.71) | 3.70 (3.62) | 7.04 | 8.76 | 6.52 | |
+| recovery [s] (recovered) | 0.69 (89 %) | 0.38 (93 %) | 2.18 (9 %) | 2.54 (2 %) | 1.53 (32 %) | |
+
+Crash % of π on ẑ per scenario: hover 0.7, pass 2.0, circle_opposite 2.6, shuttle 3.4.
+Wake bins, all (none / 0.9–1 / 0.8–0.9 / 0.7–0.8 / < 0.7): π on ẑ 1.08 / 1.10 / 1.25 / 1.81 /
+2.63; true z 0.97 / 0.97 / 1.29 / 1.92 / 2.88; UDE 1.54 / 2.25 / 2.09 / 3.36 / 5.62 cm.
+
+Findings:
+- Crashes up ~6× (0.37 → 2.1 %), now in every scenario, the same with ẑ, true z, z = mean
+  and z = 0, so not a φ problem. crash_factors.py (2 seeds × 4096, first 4 s): ẑ 2.09 %,
+  true z 2.06 %, crashes at 0.2–1.8 s (median 0.57 s), led again by the lateral start
+  offset (AUC 0.83; quintiles 0.18 → 6.65 %) and lateral start velocity (AUC 0.67); max
+  tilt in the first 0.3 s median 46° (was 44°), then a 1.8 Hz oscillation. att = 250 did
+  not soften the start correction.
+- Phase 1 learned it late: training crash rate (per-iteration mean) 0.03 % (its 200–1000)
+  → 0.19 % (1000–2000) → 0.58 % (2000–3000), rising in every scenario, while the
+  position term per episode went −166 → −68 → −38 and the att term −7.5 → −9.6 → −11.3:
+  the policy trades crash risk for faster offset correction. With γ = 0.99 at 100 Hz a
+  crash costs only ~110 discounted (lost survival ~100 + crash 10).
+- Shuttle in the mix fixed φ on the shuttle (‖ẑ − z‖² 22 → 9, π on ẑ 1.51 → 1.19 cm);
+  φ closes ~100 % of the z = mean → true z gap (true z itself is worse than before).
+  Tracking in the other three scenarios is 20–35 % worse than the previous run (att 250
+  or seed; one run each, not separable). π on ẑ still beats the UDE in every scenario and
+  wake bin, but the UDE never crashes.
+
+### 2026-11-28 · phase1_default + phase2_default retrained: crash 100, att 50 (`main.ipynb`)
+
+Changes against the previous run: `RewardCfg.crash` 10 → 100, `att` 250 → 50 (same mix,
+shuttle included). 83 min (GPU shared with a MARL job): Phase 1 43 min, return 1383 (500)
+→ 1416 (1000) → 1427 (1500) → 1440 (2000) → 1449 (2500); Phase 2 35 min, MSE / Var(z) 1.98
+(0) → 0.35 (500) → 0.26 (1000) → 0.21 (1500–2000) → 0.18 (2500) → 0.17 (2950).
+
+Evaluation (4096 envs, 4 scenarios, seed 0). Position RMS cm; in brackets crash 10 / att
+250 (previous entry), then phase2_circles (circles-only mix, crash 10 / att 50):
+
+| scenario | π on ẑ | π on true z | z = mean | z = 0 | geometric+UDE | ‖ẑ − z‖² |
+|---|---|---|---|---|---|---|
+| hover_over | 1.54 (1.57, 1.34) | 1.59 | 3.53 | 3.97 | 2.46 | 19.3 |
+| pass_over | 0.90 (0.84, 0.62) | 0.90 | 3.29 | 3.80 | 1.29 | 6.7 |
+| circle_opposite | 1.43 (1.39, 1.03) | 1.28 | 3.54 | 4.19 | 2.08 | 12.1 |
+| shuttle_under | 1.33 (1.19, 1.51) | 1.09 | 3.30 | 3.89 | 2.68 | 15.1 |
+| all | 1.30 (1.25, 1.13) | 1.22 | 3.42 | 3.96 | 2.14 | 13.4 |
+| crash % | 0.9 (2.1, 0.37) | 0.6 | 0.6 | 0.2 | 0 | |
+| onset peak p95 [cm] | 3.74 | 3.66 | 6.69 | 7.78 | 6.52 | |
+| recovery [s] (recovered) | 0.85 (86 %) | 0.42 (92 %) | 1.97 (10 %) | 2.38 (7 %) | 1.53 (32 %) | |
+
+‖ẑ − z‖² is not comparable across runs (z variance 85 here, 57 before); compare
+MSE / Var(z): 0.17 here, 0.154 and 0.140 before. φ closes 96 % of the z = mean → true z gap.
+Crash % of π on ẑ per scenario: hover 0.1, pass 1.0 (true z 0.2), circle_opposite 1.1,
+shuttle 1.4. Wake bins, all (none / 0.9–1 / 0.8–0.9 / 0.7–0.8 / < 0.7): π on ẑ 1.13 / 1.22 /
+1.33 / 1.80 / 2.36; true z 0.96 / 1.00 / 1.27 / 1.83 / 2.54; UDE 1.54 / 2.25 / 2.09 / 3.36 /
+5.62 cm.
+
+Findings:
+- Crashes 2.1 → 0.9 %, still above the circles-only run (0.37 %). Still start
+  transients from the lateral start offset: crash_factors.py (2 seeds × 4096, first 4 s)
+  ẑ 0.87 %, true z 0.59 %, at 0.4–1.9 s (median 0.82 s, later than before); by lateral
+  offset: < 0.20 m 0 %, 0.20–0.25 m 0.2 %, 0.25–0.30 m 0.9 %, 0.30–0.35 m 2.2 %,
+  > 0.35 m 4.1 % (ẑ). Max tilt in the first 0.3 s 34° (was 46°), then a 2.5 Hz roll/pitch
+  oscillation with the motors saturated 41 % of the last 0.2 s: a growing oscillation
+  into saturation rather than one aggressive correction.
+- The late rise in Phase 1 training crashes stayed and got steeper: 0.00 % (its
+  200–1000) → 0.11 % (1000–2000) → 1.14 % (2000–3000), in every scenario including far
+  (no wake), while the position term went −95 → −51 → −36. The crash term cost only
+  −1.1 per episode, so the 10× penalty did not stop it; the reward-trade explanation does
+  not hold. Fits a policy that gets stiffer with training until large start offsets drive
+  it into saturation; untested.
+- Tracking is the worst of the three 3000-iteration runs outside the shuttle; both runs
+  with the shuttle in the mix track 10–40 % worse on hover / pass / circle than the
+  circles-only run (one run each, not separable from seed variance).
+
+### 2026-11-28/29 · Phase 1 snapshots; phase2_default from the 2000-iteration snapshot
+
+Same config as the previous entry (crash 100, att 50, shuttle in the mix); new:
+`Phase1Cfg.snapshot_interval` = 500 keeps `model_<it>.pt`. Phase 1 3000 its, then every
+snapshot evaluated as π on the true z (`evaluate --phase 1 --no-baseline`, 4 scenarios,
+seeds 0–3 × 4096 = 16 384 episodes; `runs/phase1_default/snapshot_eval/`). Position RMS
+cm, mean over the seeds:
+
+| Phase 1 it | crashes | all | hover | pass | circle_opp | shuttle | onset peak p95 |
+|---|---|---|---|---|---|---|---|
+| 500 | 0 | 4.56 | 4.49 | 3.29 | 5.61 | 4.86 | 12.1 |
+| 1000 | 0 | 2.40 | 2.97 | 1.71 | 2.76 | 2.16 | 7.1 |
+| 1500 | 0 | 1.66 | 2.22 | 1.14 | 1.78 | 1.50 | 5.3 |
+| 2000 | 0 | 1.45 | 1.99 | 0.98 | 1.49 | 1.35 | 4.75 |
+| 2500 | 3 (0.02 %) | 1.30 | 1.79 | 0.86 | 1.32 | 1.23 | 4.37 |
+| 3000 | 7 (0.04 %) | 1.18 | 1.63 | 0.79 | 1.18 | 1.11 | 3.96 |
+
+Training crash rate (per-iteration mean): 0 % up to iteration 2000, 0.006 % (2000–2500),
+0.015 % (2500–3000); position term −80 → −46 → −39 → −36 → −34, att −5.6 → −10.5, ang_vel
+−5.5 → −7.4 over the same bins. Picked 2000 (last snapshot without crashes; user: no
+crashes ranks before tracking). `main.ipynb` `PHASE1_SNAPSHOT = 2000`; Phase 2 3000 its
+from `model_2000.pt`, 39 min, MSE / Var(z) 1.48 (0) → 0.35 (500) → 0.25 (1000) → 0.20
+(1500) → 0.18 (2000) → 0.17 (2500) → 0.165 (2950), no training crashes.
+
+Evaluation (`main.ipynb`, 4096 envs, 4 scenarios, seed 0; position RMS cm):
+
+| scenario | π on ẑ | π on true z | z = mean | z = 0 | geometric+UDE | ‖ẑ − z‖² |
+|---|---|---|---|---|---|---|
+| hover_over | 1.94 | 1.99 | 4.25 | 4.97 | 2.46 | 14.9 |
+| pass_over | 0.98 | 1.00 | 3.78 | 4.33 | 1.29 | 4.5 |
+| circle_opposite | 1.69 | 1.52 | 4.24 | 4.98 | 2.08 | 8.6 |
+| shuttle_under | 1.54 | 1.34 | 3.94 | 4.66 | 2.68 | 10.8 |
+| all (p95) | 1.54 (2.89) | 1.47 (2.94) | 4.05 | 4.74 | 2.14 (3.87) | 9.8 |
+| crash % | 0 | 0 | 0 | 0 | 0 | |
+| onset peak p95 [cm] | 4.57 | 4.68 | 8.57 | 10.47 | 6.52 | |
+| recovery [s] (recovered) | 0.99 (85 %) | 0.63 (88 %) | 1.94 (8 %) | 2.14 (7 %) | 1.53 (32 %) | |
+
+Wake bins, all (none / 0.9–1 / 0.8–0.9 / 0.7–0.8 / < 0.7): π on ẑ 1.27 / 1.41 / 1.60 / 2.29 /
+3.15; true z 1.09 / 1.23 / 1.53 / 2.37 / 3.53; UDE 1.54 / 2.25 / 2.09 / 3.36 / 5.62 cm.
+crash_factors.py (4 seeds × 4096, first 4 s, where every earlier crash happened): 0 / 16 384
+for π on ẑ and on the true z.
+
+Findings:
+- First model with no crashes in any check (4096 full episodes, 16 384 starts per
+  controller, plus 16 384 for the Phase 1 snapshot). Cost: 1.54 cm against 1.13–1.30 for
+  the 3000-iteration models; still ahead of the UDE in every scenario (shuttle 1.54 vs
+  2.68), in every wake bin of the "all" set, and per encounter (onset peak p95 4.6 vs 6.5
+  cm, recovery 0.99 vs 1.53 s). UDE still better out of the wake in pass_over (0.36 vs
+  0.58). φ closes 97 % of the z = mean → true z gap.
+- The late crash rise is real but its size varies a lot between runs: same config,
+  π on the true z at 3000 its crashed 0.04 % here and 0.6 % in the previous run. Crash
+  comparisons between single runs (att 250, crash 10 vs 100) are within that spread.
+- Phase 1 tracking still improves past 2000 (−19 % by 3000), Phase 2 converges by ~2000
+  (0.18 → 0.165).

@@ -312,6 +312,8 @@ class ProxQuadEnv:
         
         # Build the observation dict
         self._obs = self._build_obs(bot, top, self._tracking_errors(bot))
+        if self.history is not None:
+            self.history.fill_fresh(self._obs, self.prev_action)   # just reset: prev_action = hover
 
     def _build_obs(self, bot: DroneState, top: DroneState, err: dict[str, torch.Tensor]):
         # Build the observation dict, including the proprioception, the top drone's state, and the privileged factors.

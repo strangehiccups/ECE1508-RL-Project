@@ -56,17 +56,15 @@ class RobustGeometricBaseline(GeometricBaseline):
 
 
 class Phase1Policy(Controller):
-    """pi with z = mu(e_t). Ablations: z_mode "zero" (z = 0) or "fixed" (z = z_fixed for
-    every env and step). Deterministic act_mean unless stochastic. Accumulates mu's z
-    over all calls, for mean_z()."""
+    """pi with z = mu(e_t), act_mean. Ablations: z_mode "zero" (z = 0) or "fixed" (z =
+    z_fixed for every env and step). Accumulates mu's z over all calls, for mean_z()."""
 
     def __init__(self, encoder: EnvFactorEncoder, policy: BasePolicy, z_mode: str = "mu",
-                 z_fixed: torch.Tensor | None = None, stochastic: bool = False,
-                 name: str = "policy"):
+                 z_fixed: torch.Tensor | None = None, name: str = "policy"):
         assert z_mode in ("mu", "zero", "fixed")
         assert z_mode != "fixed" or z_fixed is not None
         self.encoder, self.policy, self.name = encoder, policy, name
-        self.z_mode, self.z_fixed, self.stochastic = z_mode, z_fixed, stochastic
+        self.z_mode, self.z_fixed = z_mode, z_fixed
         self.z_sum, self.z_count = 0.0, 0
 
     @torch.no_grad()
@@ -78,8 +76,6 @@ class Phase1Policy(Controller):
             z = torch.zeros_like(z)
         elif self.z_mode == "fixed":
             z = self.z_fixed.expand_as(z)
-        if self.stochastic:
-            return self.policy(obs, z).sample()
         return self.policy.act_mean(obs, z)
 
     def mean_z(self) -> torch.Tensor:

@@ -2,7 +2,8 @@
 
 Env: the current default EnvCfg (training randomization ranges, downwash on), the chosen
 scenarios equally likely, one full episode per env. Every controller flies the same
-episodes (same seed). Output: console table, <out>/summary.json, summary.csv, PNG plots.
+episodes (same seed). Output: console table, <out>/summary.json, summary.csv, onset.npz
+(wake-onset averages, for eval.make_figures), PNG plots.
 
 Run from code/:
     python -m ProxQuad.scripts.evaluate --checkpoint runs/phase1_pilot/model.pt
@@ -21,8 +22,8 @@ from pathlib import Path
 from ..configs import EnvCfg
 from ..envs import ProxQuadEnv
 from ..envs.scenarios import SCENARIOS
-from ..eval import (GeometricBaseline, Phase1Policy, Phase2Policy, RobustGeometricBaseline,
-                    load_phase1, load_phase2, print_summary, rollout, save_plots, save_summary,
+from ..eval import (Phase1Policy, Phase2Policy, RobustGeometricBaseline, load_phase1,
+                    load_phase2, print_summary, rollout, save_onset, save_plots, save_summary,
                     summarize)
 
 
@@ -34,10 +35,7 @@ def parse_args():
     p.add_argument("--seed", type=int, default=0)
     p.add_argument("--scenarios", nargs="+", choices=SCENARIOS, default=list(SCENARIOS))
     p.add_argument("--no-baseline", action="store_true", help="skip the geometric+UDE baseline")
-    p.add_argument("--plain-geometric", action="store_true",
-                   help="also run the geometric controller without UDE (left out of the plots)")
     p.add_argument("--ablate-z", action="store_true", help="also run pi with z = 0 and z = mean z")
-    p.add_argument("--stochastic", action="store_true", help="sample actions instead of the mean")
     p.add_argument("--no-downwash", action="store_true")
     p.add_argument("--settle-s", type=float, default=2.0,
                    help="tracking metrics skip the first seconds (start-state transient)")
@@ -66,12 +64,10 @@ def main() -> None:
         controllers = [policy, expert]
     else:
         encoder, pi = load_phase1(args.checkpoint, env)
-        policy = expert = Phase1Policy(encoder, pi, stochastic=args.stochastic)
+        policy = expert = Phase1Policy(encoder, pi)
         controllers = [policy]
     if not args.no_baseline:
         controllers.append(RobustGeometricBaseline(env))
-    if args.plain_geometric:
-        controllers.append(GeometricBaseline(env))
 
     recs = []
     for ctrl in controllers:
@@ -80,20 +76,19 @@ def main() -> None:
         print(f"{ctrl.name}: {time.perf_counter() - t0:.0f} s", flush=True)
         if ctrl is expert and args.ablate_z:
             for mode, name in (("zero", "z=0"), ("fixed", "z=mean")):
-                abl = Phase1Policy(encoder, pi, z_mode=mode, z_fixed=expert.mean_z(),
-                                   stochastic=args.stochastic, name=name)
+                abl = Phase1Policy(encoder, pi, z_mode=mode, z_fixed=expert.mean_z(), name=name)
                 recs.append(rollout(env, abl, args.seed))
                 print(f"{name}: done", flush=True)
 
     results = {r.name: summarize(r, args.scenarios, args.settle_s) for r in recs}
-    print(f"\ntracking errors over t >= {args.settle_s:g} s; crash% and return over the whole episode")
+    print(f"\ntracked over t >= {args.settle_s:g} s; crash% over the whole episode")
     print_summary(results)
     out = Path(args.out) if args.out else Path(args.checkpoint).parent / "eval"
     save_summary(results, out)
+    save_onset(recs, args.scenarios, out, args.settle_s)
     if not args.no_plots:
-        save_plots([r for r in recs if r.name != "geometric"], args.scenarios, out,
-                   settle_s=args.settle_s)
-    print(f"\nwrote {out}/summary.json, summary.csv" + ("" if args.no_plots else ", *.png"))
+        save_plots(recs, args.scenarios, out, settle_s=args.settle_s)
+    print(f"\nwrote {out}/summary.json, summary.csv, onset.npz" + ("" if args.no_plots else ", *.png"))
 
 
 if __name__ == "__main__":

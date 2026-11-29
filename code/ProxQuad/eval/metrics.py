@@ -1,11 +1,10 @@
 """Metrics from a Recording: per env over its first episode, then per scenario (and "all"):
-mean over envs, plus p95 and worst for the tracking errors. Wake bins split the alive
-steps by the minimum rotor thrust ratio (1.0 = no wake). Encounters (ENC): spans where the
-mean rotor thrust loss exceeds `off`, gaps < gap_s merged, kept if the loss exceeds `on`;
-the onset is the first step above `on`. Per encounter: peak position error over the window
-after the onset and after the end (the wake leaving), and the time from the end until the
-error stays below recover_cm for recover_hold_s. Onset-aligned averages of thrust loss,
-collective command and z error give the lead of the command over the loss."""
+mean over envs, plus p95 and worst for position RMS. Wake bins split the alive steps by the
+minimum rotor thrust ratio (1.0 = no wake). Encounters (ENC): spans where the mean rotor
+thrust loss exceeds `off`, gaps < gap_s merged, kept if the loss exceeds `on`; the onset is
+the first step above `on`. Per encounter: peak position error over the window after the
+onset, and the time from the end (the wake leaving) until the error stays below recover_cm
+for recover_hold_s. onset_average() feeds the onset plot."""
 
 import math
 
@@ -22,8 +21,7 @@ WAKE_BINS = (           # label, lower, upper (min rotor thrust ratio in [lower,
     ("0.7-0.8", 0.7, 0.8),
     ("<0.7", -1.0, 0.7),
 )
-TAILS = ("pos_rms_cm", "pos_max_cm", "tilt_rms_deg", "yaw_rms_deg")   # also p95 and max
-LOW_TAILS = ("margin_min",)                                             # also p5 and min
+TAILS = ("pos_rms_cm",)   # also p95 and max
 ENC = dict(on=0.05, off=0.02, gap_s=0.2, window_s=1.0, pre_s=0.5, recover_cm=1.0,
            recover_hold_s=0.25)
 
@@ -36,28 +34,16 @@ def tracked(rec: Recording, settle_s: float) -> torch.Tensor:
 
 
 def per_env(rec: Recording, settle_s: float = 2.0) -> dict[str, torch.Tensor]:
-    """(N,) per metric. Return and length over each env's whole first episode; tracking
-    metrics over t >= settle_s (NaN if the episode ended before)."""
-    s, a = rec.signals, rec.alive.float()
-    track = tracked(rec, settle_s)
-    m = track.float()
+    """(N,) per metric over t >= settle_s of each env's first episode (NaN if it ended
+    before)."""
+    s = rec.signals
+    m = tracked(rec, settle_s).float()
     n = m.sum(0)
     ok = lambda x: torch.where(n > 0, x, math.nan)  # noqa: E731
     rms = lambda x: ok(((x**2 * m).sum(0) / n.clamp_min(1.0)).sqrt())  # noqa: E731
     mean = lambda x: ok((x * m).sum(0) / n.clamp_min(1.0))  # noqa: E731
-    peak = lambda x: ok(torch.where(track, x, -math.inf).max(0).values)  # noqa: E731
-    rx, rz = rec.collision_radii
-    margin = ((s["dxy"] / rx) ** 2 + (s["dz"] / rz) ** 2).sqrt() - 1.0
     out = {
-        "return": (s["reward"] * a).sum(0),
-        "margin_min": torch.where(rec.alive, margin, math.inf).min(0).values,
-        "length_s": a.sum(0) * rec.dt,
         "pos_rms_cm": 100 * rms(s["pos_err"]),
-        "pos_max_cm": 100 * peak(s["pos_err"]),
-        "vel_rms": rms(s["vel_err"]),
-        "ang_vel_rms": rms(s["ang_vel_err"]),
-        "tilt_rms_deg": rms(s["tilt_deg"]),
-        "yaw_rms_deg": rms(s["yaw_deg"]),
         "act_rate": mean(s["act_rate"]),
         "sat_pct": 100 * mean(s["sat"]),
     }
@@ -68,8 +54,8 @@ def per_env(rec: Recording, settle_s: float = 2.0) -> dict[str, torch.Tensor]:
 
 def encounters(rec: Recording, settle_s: float = 2.0) -> dict[str, np.ndarray]:
     """Per encounter (onset at t >= settle_s): env, onset / end step, ended (the wake left
-    within the episode), onset and exit peak position error [cm] (exit: NaN without a full
-    window), recovery time [s] (NaN: not ended / not recovered). Cached on the Recording."""
+    within the episode), onset peak position error [cm], recovery time [s] (NaN: not ended /
+    not recovered). Cached on the Recording."""
     key = ("encounters", settle_s)
     if key in rec.cache:
         return rec.cache[key]
@@ -96,18 +82,15 @@ def encounters(rec: Recording, settle_s: float = 2.0) -> dict[str, np.ndarray]:
             on = s0 + int(np.argmax(above))
             if on * dt < settle_s:
                 continue
-            exit_peak = recover = math.nan
-            if s1 + win <= n:
-                exit_peak = ep[s1:s1 + win].max()
+            recover = math.nan
             if s1 < n:
                 ok = np.convolve(ep[s1:] < p["recover_cm"], np.ones(hold), "valid") >= hold
                 if ok.any():
                     recover = int(np.argmax(ok)) * dt
-            rows.append((e, on, s1, s1 < n, ep[on:on + win].max(), exit_peak, recover))
-    a = np.array(rows, dtype=float).reshape(-1, 7)
+            rows.append((e, on, s1, s1 < n, ep[on:on + win].max(), recover))
+    a = np.array(rows, dtype=float).reshape(-1, 6)
     out = {"env": a[:, 0].astype(int), "onset": a[:, 1].astype(int), "end": a[:, 2].astype(int),
-           "ended": a[:, 3].astype(bool), "onset_peak_cm": a[:, 4], "exit_peak_cm": a[:, 5],
-           "recover_s": a[:, 6]}
+           "ended": a[:, 3].astype(bool), "onset_peak_cm": a[:, 4], "recover_s": a[:, 5]}
     rec.cache[key] = out
     return out
 
@@ -131,28 +114,10 @@ def onset_average(rec: Recording, envs: torch.Tensor, settle_s: float = 2.0
     return out
 
 
-def onset_lead_ms(avg: dict[str, np.ndarray] | None) -> float:
-    """Time by which the collective's rise reaches half its size before the thrust loss
-    does [ms] (> 0: the command leads). Rise = mean over the last half of the window minus
-    mean over the first half of the pre-onset span."""
-    if avg is None:
-        return math.nan
-    pre = int(np.sum(avg["t"] < 0))
-    t50 = []
-    for k in ("thrust_loss", "collective"):
-        x = avg[k]
-        lo, hi = x[:pre // 2].mean(), x[-(len(x) - pre) // 2:].mean()
-        if hi <= lo:
-            return math.nan
-        t50.append(avg["t"][int(np.argmax(x >= lo + 0.5 * (hi - lo)))])
-    return float(1000 * (t50[0] - t50[1]))
-
-
 def wake_bins(rec: Recording, envs: torch.Tensor, settle_s: float) -> dict[str, dict[str, float]]:
     alive = tracked(rec, settle_s)[:, envs]
     tr = rec.signals["thrust_ratio"][:, envs][alive]
     pe = rec.signals["pos_err"][:, envs][alive]
-    tilt = rec.signals["tilt_deg"][:, envs][alive]
     out = {}
     for label, lo, hi in WAKE_BINS:
         sel = (tr >= lo) & (tr < hi)
@@ -160,14 +125,13 @@ def wake_bins(rec: Recording, envs: torch.Tensor, settle_s: float) -> dict[str, 
         out[label] = {
             "share": k / max(len(tr), 1),
             "pos_rms_cm": 100 * pe[sel].pow(2).mean().sqrt().item() if k else math.nan,
-            "tilt_rms_deg": tilt[sel].pow(2).mean().sqrt().item() if k else math.nan,
         }
     return out
 
 
 def summarize(rec: Recording, scenarios=SCENARIOS, settle_s: float = 2.0) -> dict[str, dict]:
     """{scenario | "all": {metric: float, "wake": {bin: {...}}}}; scenarios without
-    episodes are left out. Tracking metrics over t >= settle_s."""
+    episodes are left out. Crashes over the whole episode, the rest over t >= settle_s."""
     pe = per_env(rec, settle_s)
     groups = {g: rec.kind == SCENARIOS.index(g) for g in scenarios}
     groups["all"] = torch.stack(list(groups.values())).any(0)
@@ -186,9 +150,6 @@ def summarize(rec: Recording, scenarios=SCENARIOS, settle_s: float = 2.0) -> dic
             if k in TAILS:
                 d[f"{k}_p95"] = torch.quantile(x, 0.95).item() if len(x) else math.nan
                 d[f"{k}_max"] = x.max().item() if len(x) else math.nan
-            if k in LOW_TAILS:
-                d[f"{k}_p5"] = torch.quantile(x, 0.05).item() if len(x) else math.nan
-                d[f"{k}_min"] = x.min().item() if len(x) else math.nan
         d.update(_encounter_summary(rec, envs, settle_s))
         d["wake"] = wake_bins(rec, envs, settle_s)
         out[g] = d
@@ -206,10 +167,7 @@ def _encounter_summary(rec: Recording, envs: torch.Tensor, settle_s: float) -> d
         "enc_count": int(m.sum()),
         "enc_onset_peak_cm_mean": nanmean(enc["onset_peak_cm"][m]),
         "enc_onset_peak_cm_p95": p95(enc["onset_peak_cm"][m]),
-        "enc_exit_peak_cm_mean": nanmean(enc["exit_peak_cm"][m]),
-        "enc_exit_peak_cm_p95": p95(enc["exit_peak_cm"][m]),
         "enc_recover_s_mean": nanmean(rec_s),
         "enc_recovered_pct": (100 * float(np.isfinite(rec_s).sum() / ended.sum())
                               if ended.any() else math.nan),
-        "onset_lead_ms": onset_lead_ms(onset_average(rec, envs, settle_s)),
     }
