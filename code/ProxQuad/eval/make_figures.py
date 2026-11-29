@@ -23,12 +23,12 @@ DOCS = Path(__file__).resolve().parents[1] / "docs" / "figures"
 INK, INK_2, GRID, SURFACE = "#191919", "#666666", "#e6e6e6", "#ffffff"
 CONTROLLERS = {   # summary key: label, color (fixed per controller in every figure)
     "policy": ("π on ẑ (RMA)", "#257de0"),
-    "geometric+UDE": ("geometric + UDE", "#f47230"),
+    "geometric": ("geometric", "#f47230"),
     "z=true": ("π on true z", "#00b894"),
     "z=mean": ("π, z = mean", "#f2a600"),
     "z=0": ("π, z = 0", "#ee7fac"),
 }
-MAIN = ("policy", "geometric+UDE", "z=true")
+MAIN = ("policy", "geometric", "z=true")
 ABLATION = ("z=true", "policy", "z=mean", "z=0")
 MIN_ENCOUNTERS = 20   # scenarios with fewer are left out of the encounter figure
 P95 = Line2D([], [], color=INK_2, lw=1, marker="_", ms=8, label="p95 over episodes")

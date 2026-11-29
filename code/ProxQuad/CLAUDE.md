@@ -47,8 +47,9 @@ downwash on), 4096 envs, all 6 scenarios equally likely, one 15 s episode each, 
 deterministic policy (`act_mean`, z = μ(e_t)). Tracking errors over t ≥ 2 s (skips the
 start transient from up to ±0.3 m initial offset); crash % and return over the whole
 episode. Every controller flies the same episodes. `geometric` = Lee controller on the
-nominal model (`top_controller` gains, no integral term); from 2026-11-22 `evaluate.py`
-uses `geometric+UDE` instead (README, "Bottom baseline"), so older tables show the plain one. `z=0` / `z=mean`: π with z
+nominal model (`top_controller` gains, no integral term). `evaluate.py`'s baseline:
+plain geometric until 2026-11-22, `geometric+UDE` from 2026-11-22 to 2026-11-28 (README,
+"Bottom baseline"), plain geometric again from 2026-11-29. `z=0` / `z=mean`: π with z
 replaced, to test whether π uses z.
 
 ### 2026-11-21 · phase1_pilot (`runs/phase1_pilot`)
@@ -770,3 +771,38 @@ Findings:
   comparisons between single runs (att 250, crash 10 vs 100) are within that spread.
 - Phase 1 tracking still improves past 2000 (−19 % by 3000), Phase 2 converges by ~2000
   (0.18 → 0.165).
+
+### 2026-11-29 · plain geometric baseline again (phase2_default re-evaluated)
+
+User: compare against plain geometric for a clearer difference. `evaluate.py`,
+`make_figures.py` and `view_episode.py` (its `--ude` flag removed) use `GeometricBaseline`;
+`RobustGeometricBaseline` and `robust_controller` stay in the code, unused. Same checkpoint
+and seed as the previous entry, so every π number is identical. Re-ran `main.ipynb`'s
+evaluation (`evaluate --phase 2 --ablate-z`, 4096 envs, 4 scenarios), figures
+(`docs/figures/phase2_default/`) and videos (`runs/phase2_default/videos/geometric_*.mp4`).
+The UDE eval in `runs/phase2_default/eval/` was overwritten; its numbers are in the
+previous entry. Position RMS cm:
+
+| scenario | π on ẑ | geometric | geometric+UDE (previous entry) |
+|---|---|---|---|
+| hover_over | 1.94 | 35.5 | 2.46 |
+| pass_over | 0.98 | 22.2 | 1.29 |
+| circle_opposite | 1.69 | 20.5 | 2.08 |
+| shuttle_under | 1.54 | 23.2 | 2.68 |
+| all (p95) | 1.54 (2.89) | 25.5 (50.7) | 2.14 (3.87) |
+| crash % | 0 | 0.12 (collisions; pass 0.2, circle_opp 0.3) | 0 |
+| onset peak p95 [cm] | 4.57 | 50.2 | 6.52 |
+
+Wake bins, geometric (none / 0.9–1 / 0.8–0.9 / 0.7–0.8 / < 0.7): 19.6 / 24.4 / 31.9 / 39.8 /
+39.4 cm (π on ẑ 1.27 / 1.41 / 1.60 / 2.29 / 3.15).
+
+Findings:
+- Most of the gap is a steady offset, not the downwash: geometric is at 19.6 cm already
+  out of the wake. With no integral term, the randomized mass, motors and gust leave an
+  offset (as in the 2026-11-21 entries); the wake adds up to ~20 cm on top. The report
+  should present it as a nominal, non-adaptive baseline; the downwash-specific comparison
+  is the UDE one in the previous entry.
+- Close to the earlier plain-geometric numbers (250 Hz: hover 35.3, pass 22.6,
+  circle_opposite 20.3 cm), so 100 Hz and the new start barely change it.
+- Recovery is not meaningful for geometric: its offset keeps it outside the recovery band
+  (0 % of encounters recovered).

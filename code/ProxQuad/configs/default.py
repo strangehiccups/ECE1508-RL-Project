@@ -1,9 +1,4 @@
 """Default configuration for ProxQuad.
-
-Values tagged [CONFIRM] are proposals still awaiting team sign-off. Values tagged
-[dev_CCM] are copied from fsc_PegasusSimulator, branch dev_CCM:
-    extensions/fsc_aerial_manipulation/fsc_aerial_manipulation/rotorcraft/x650_params.py
-    .../rotorcraft/lagged_thrust_curve.py, application/px4_base/05_px4_single_drone_x650.py
 A `Range` is (low, high) for a uniform sample drawn once per episode, per env.
 """
 
@@ -22,7 +17,7 @@ class SimCfg:
     device: str | None = None        # None -> "cuda:0" if available, else "cpu"
     xml: str = "two_x650.xml"        # file in ProxQuad/assets/ (sets the 0.002 s physics step)
     decimation: int = 5              # physics steps per control step -> 100 Hz
-    episode_length_s: float = 15.0   # [CONFIRM]
+    episode_length_s: float = 15.0   # Episode length in seconds
     # first episode of each env gets a random length, so time-outs do not all land
     # on the same step (decorrelates rollouts); later episodes use the full length
     stagger_first_episode: bool = True
@@ -39,19 +34,13 @@ class MotorCfg:
     """MN4014 + 15x5" prop, bench-fit. Thrust f = k_f w^2 along rotor +z, yaw reaction
     torque kappa * f * rot_dir (kappa = rolling-moment coeff / k_f, set as actuator gear in
     the MJCF).
-
-    rotor_lag = False (confirmed 2026-11-18, for now): rotor speed = command, no delay.
-    rotor_lag = True: first-order lag, updated every physics step with the exact
-    zero-order-hold solution (dev_CCM LaggedQuadraticThrustCurve):
-        w[k+1] = w_cmd + (w[k] - w_cmd) exp(-lambda dt)
-    and the actual rotor speeds and lambda are added to e_t (envs/observations.py).
     """
-    rotor_constant: float = 4.536223e-05     # k_f, N/(rad/s)^2              [dev_CCM]
-    rolling_moment_coeff: float = 8.366e-07  # N m/(rad/s)^2 (in MJCF gear)  [dev_CCM]
-    omega_idle: float = 81.8374            # rad/s at 0% throttle, armed     [dev_CCM]
-    omega_max: float = 817.5911            # rad/s at 100% throttle          [dev_CCM]
+    rotor_constant: float = 4.536223e-05     # k_f, N/(rad/s)^2              
+    rolling_moment_coeff: float = 8.366e-07  # N m/(rad/s)^2 (in MJCF gear)  
+    omega_idle: float = 81.8374            # rad/s at 0% throttle, armed    
+    omega_max: float = 817.5911            # rad/s at 100% throttle         
     rotor_lag: bool = False
-    rotor_lambda: float = 10.51            # 1/s, tau ~ 95 ms (lag only)      [dev_CCM]
+    rotor_lambda: float = 10.51            # 1/s, tau ~ 95 ms (lag only)    
     prop_radius: float = 0.1905            # m, 15" prop
 
 
@@ -63,7 +52,7 @@ class ActionCfg:
     """a in [-1, 1]^4 -> per-motor normalized throttle u = (a + 1) / 2 -> rotor speed
     command w_cmd = w_idle + u (w_max - w_idle). Same interface as PX4 direct actuator
     control (actuator_motors), on which rpm is linear in throttle. Hover is a ~ -0.08.
-    Motor order = PX4 Quad-X: front-right, rear-left, front-left, rear-right. [CONFIRM]
+    Motor order = PX4 Quad-X: front-right, rear-left, front-left, rear-right.
     """
     mapping: str = "throttle"   # only option implemented
 
@@ -75,21 +64,13 @@ class ActionCfg:
 class ControllerCfg:
     """Geometric (Lee) tracking controller -> rotor speed commands via the same
     normalize-then-saturate allocation Pegasus uses (force_and_torques_to_velocities).
-
-    Attitude gains start from the dev_CCM X650 sweep (x650_attitude_sim/simulate.py:
-    b_omega = 4, b_r = 15; that law's e_r ~ 2 x rotation error, so k_R = 2 b_r = 30).
-    That sweep ran the controller every 2 ms physics step; at 100 Hz with a 10 ms hold,
-    k_R = 30 is marginal: it flips the drone whenever the rotor lag is
-    slower than lambda ~ 10.7/s. k_R = 20 (b_r = 10) flew 0 flips over the full
-    randomized inertia x [0.8, 1.6] and lambda [8.5, 12.5] range (2048 envs x 10 s).
-    Position gains are proposed here (dev_CCM has none for X650). [CONFIRM]
     """
     kp_pos: Vec3 = (4.0, 4.0, 6.0)       # 1/s^2 (acceleration per m)
     kd_pos: Vec3 = (3.5, 3.5, 4.5)       # 1/s
     ki_pos: Vec3 = (0.0, 0.0, 0.0)
     int_limit: float = 0.5
     k_R: Vec3 = (20.0, 20.0, 20.0)       # N m/rad
-    k_omega: Vec3 = (4.0, 4.0, 4.0)      # N m s/rad                      [dev_CCM]
+    k_omega: Vec3 = (4.0, 4.0, 4.0)      # N m s/rad             
     max_tilt_deg: float = 30.0
 
 
@@ -98,8 +79,7 @@ class RobustControllerCfg(ControllerCfg):
     """Bottom-drone baseline: geometric controller + UDE (uncertainty and disturbance
     estimator). The UDE low-pass filters the nominal model's residual into a lumped
     force (inertial frame) and torque (body frame) estimate, subtracted from the commanded
-    force and torque. Own state and commands only, like phi. ki_pos stays 0. Filter time
-    constants confirmed 2026-11-22."""
+    force and torque."""
     ude_tau_force: float = 0.1      # s, low-pass time constant of the force estimate
     ude_tau_torque: float = 0.05    # s, of the torque estimate
     ude_force_limit: float = 0.5    # |d_F| per axis, fraction of nominal weight
@@ -111,16 +91,14 @@ class RobustControllerCfg(ControllerCfg):
 # ---------------------------------------------------------------------------
 @dataclass
 class BottomPathCfg:
-    target: Vec3 = (0.0, 0.0, 1.5)       # hover set-point of the bottom drone [CONFIRM]
+    target: Vec3 = (0.0, 0.0, 1.5)       # hover set-point of the bottom drone
     init_pos_noise: float = 0.3          # +-m per axis around the reference at reset
     init_vel_noise: float = 0.2          # +-m/s per axis around the reference at reset
 
 
 @dataclass
 class TopPathCfg:
-    """Scripted top-drone paths, placed around the bottom drone's TARGET. Scaled for the
-    X650: span (rotor tip to tip) ~1.03 m, rotor radius 0.19 m. [CONFIRM all ranges]
-    """
+    """Scripted top-drone paths, placed around the bottom drone's TARGET."""
     # training mix (both phases): relative weight per episode, 0 = not used
     scenario_probs: dict[str, float] = field(default_factory=lambda: {
         "hover_over": 0.175,           # flies in, holds a point above the target (full/partial overlap)
@@ -148,7 +126,7 @@ class TopPathCfg:
 class CircleCfg:
     """circle_same / circle_opposite: both drones circle the vertical axis through the
     bottom target, the top drone dz (TopPathCfg.dz) higher. Same angular rate (same
-    direction) or opposite rate (crossings every pi r / v). [CONFIRM all ranges]"""
+    direction) or opposite rate (crossings every pi r / v)."""
     radius: Range = (1.0, 2.5)           # bottom drone's circle [m]
     speed: Range = (0.5, 1.5)            # bottom drone's speed [m/s]; centripetal <= 2.25 m/s^2
     radius_offset: Range = (-0.4, 0.4)   # top radius - bottom radius [m]
@@ -158,8 +136,7 @@ class CircleCfg:
 @dataclass
 class Figure8Cfg:
     """figure8_same / figure8_opposite: both drones on a lemniscate of Gerono around the
-    bottom target, the top drone dz higher. Parameter rate w = speed / half_width: speed
-    at the lobe tips, x1.41 at the centre crossing. [CONFIRM all ranges]"""
+    bottom target, the top drone dz higher."""
     half_width: Range = (1.5, 3.0)       # bottom drone's centre-to-lobe-tip distance a [m]
     speed: Range = (0.5, 1.2)            # bottom drone's speed at the lobe tips [m/s]; |acc| <= 2.1 v^2/a
     size_offset: Range = (-0.4, 0.4)     # top half-width - bottom half-width [m]
@@ -184,7 +161,7 @@ class ScenarioCfg:
     circle: CircleCfg = field(default_factory=CircleCfg)
     figure8: Figure8Cfg = field(default_factory=Figure8Cfg)
     shuttle: ShuttleCfg = field(default_factory=ShuttleCfg)
-    start_clearance: float = 1.25        # start outside the collision ellipsoid x this [CONFIRM]
+    start_clearance: float = 1.25        # start outside the collision ellipsoid x this
     top_start_dxy: float = 2.5           # top drone starts >= this far sideways from the bottom [m]
 
 
@@ -193,7 +170,7 @@ class ScenarioCfg:
 # ---------------------------------------------------------------------------
 @dataclass
 class DragCfg:
-    linear: Vec3 = (0.5, 0.3, 0.0)       # N/(m/s), body FLU            [dev_CCM default]
+    linear: Vec3 = (0.5, 0.3, 0.0)       # N/(m/s), body FLU  
 
 
 # ---------------------------------------------------------------------------
@@ -232,14 +209,14 @@ class AeroCfg:
     rotor: RotorCfg = field(default_factory=RotorCfg)
     airframe_cda: Range = (0.02, 0.06)  # drag coeff x area of the airframe in the wake [m^2]
     # Turbulence: Ornstein-Uhlenbeck force/torque, std scaled by intensity |w_center| / v_h
-    turb_force_std: float = 0.05        # fraction of weight at intensity 1      [CONFIRM]
-    turb_torque_std: float = 0.015      # fraction of weight x arm at intensity 1 [CONFIRM]
+    turb_force_std: float = 0.05        # fraction of weight at intensity 1     
+    turb_torque_std: float = 0.015      # fraction of weight x arm at intensity 1
     turb_corr_time: float = 0.1         # s
     # TODO(fidelity): delay the wake by its travel time (top-state ring buffer); design in
     # README "Planned: wake transport delay"
     transport_delay: bool = False
     # planned: per-episode random scale on the travel time, so the policy cannot rely on
-    # one modelled delay; goes into e_t as wake_delay_scale           [CONFIRM range]
+    # one modelled delay; goes into e_t as wake_delay_scale 
     transport_delay_scale: Range = (0.5, 2.0)
 
 
@@ -250,7 +227,7 @@ class AeroCfg:
 class RandomizationCfg:
     # Nominal = MJCF: 3.25 kg, inertia 1.5 x CAD on all axes (hardware ID 2026-11-10:
     # 3.387 kg, inside the mass range; roll/pitch ~1.5x CAD; yaw not measured).
-    mass_factor: Range = (0.85, 1.15)                                        # [CONFIRM]
+    mass_factor: Range = (0.85, 1.15)                                        #
     # inertia: one factor shared by roll/pitch (xx, yy), one for yaw (zz); independent of
     # mass and of each other. DomainRandomizer checks the triangle inequality on all
     # range corners.
@@ -269,8 +246,7 @@ class RandomizationCfg:
 # ---------------------------------------------------------------------------
 @dataclass
 class RewardCfg:
-    """r = survival - sum(w_k * penalty_k); see envs/rewards.py. To revisit with the
-    RL algorithm. [CONFIRM]
+    """r = survival - sum(w_k * penalty_k); see envs/rewards.py.
 
     Rate terms are weights PER SECOND, integrated over the control step (x dt), so returns
     do not depend on the control rate. The values equal the earlier per-step weights at
@@ -294,7 +270,7 @@ class TerminationCfg:
     max_pos_err: float = 3.0      # m
     min_upright: float = 0.2      # R_zz (cos of tilt); 0.2 ~ 78 deg
     # drones collide if (d_xy / r_xy)^2 + (d_z / r_z)^2 < 1: r_xy ~ prop span, r_z ~
-    # frame height + rotor plane offset [CONFIRM]
+    # frame height + rotor plane offset
     collision_radii: tuple[float, float] = (1.03, 0.35)
 
 

@@ -1,4 +1,4 @@
-"""Evaluate a trained policy on every scenario, against the geometric+UDE baseline.
+"""Evaluate a trained policy on every scenario, against the plain geometric baseline.
 
 Env: the current default EnvCfg (training randomization ranges, downwash on), the chosen
 scenarios equally likely, one full episode per env. Every controller flies the same
@@ -22,7 +22,7 @@ from pathlib import Path
 from ..configs import EnvCfg
 from ..envs import ProxQuadEnv
 from ..envs.scenarios import SCENARIOS
-from ..eval import (Phase1Policy, Phase2Policy, RobustGeometricBaseline, load_phase1,
+from ..eval import (GeometricBaseline, Phase1Policy, Phase2Policy, load_phase1,
                     load_phase2, print_summary, rollout, save_onset, save_plots, save_summary,
                     summarize)
 
@@ -34,7 +34,7 @@ def parse_args():
     p.add_argument("--envs", type=int, default=4096)
     p.add_argument("--seed", type=int, default=0)
     p.add_argument("--scenarios", nargs="+", choices=SCENARIOS, default=list(SCENARIOS))
-    p.add_argument("--no-baseline", action="store_true", help="skip the geometric+UDE baseline")
+    p.add_argument("--no-baseline", action="store_true", help="skip the geometric baseline")
     p.add_argument("--ablate-z", action="store_true", help="also run pi with z = 0 and z = mean z")
     p.add_argument("--no-downwash", action="store_true")
     p.add_argument("--settle-s", type=float, default=2.0,
@@ -67,7 +67,7 @@ def main() -> None:
         policy = expert = Phase1Policy(encoder, pi)
         controllers = [policy]
     if not args.no_baseline:
-        controllers.append(RobustGeometricBaseline(env))
+        controllers.append(GeometricBaseline(env))
 
     recs = []
     for ctrl in controllers:
