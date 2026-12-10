@@ -8,6 +8,7 @@ A `Range` is (low, high) for a uniform sample drawn once per episode, per env.
 """
 
 from dataclasses import dataclass, field
+import torch
 
 Range = tuple[float, float]
 Vec3 = tuple[float, float, float]
@@ -268,23 +269,100 @@ class EnvCfg:
     obs: ObsCfg = field(default_factory=ObsCfg)
 
 
+@dataclass
+class EnvFactorEncoderCfg:
+    fc1_dim: int = 256
+    fc2_dim: int = 128
+
+@dataclass
+class BasePolicyCfg:
+    fc1_dim: int = 128
+    fc2_dim: int = 128
+
+@dataclass
+class AdaptationModuleCfg:
+    fc1_dim: int = 32
+    fc2_dim: int = 32
+    channels1: int = 32
+    kernel1: int = 8
+    stride1: int = 4
+    channels2: int = 32
+    kernel2: int = 5
+    stride2: int = 1
+    channels3: int = 32
+    kernel3: int = 8
+    stride3: int = 4
+
 # ---------------------------------------------------------------------------
 # Training (algorithm details are still open)
 # ---------------------------------------------------------------------------
 @dataclass
+class Phase1Rollout:
+    O: torch.Tensor     # observations
+    E: torch.Tensor     # privileged environment forces (motor gains, gust)
+    A: torch.Tensor     # actions
+    LP: torch.Tensor    # log-probabilities of policy's actor action distribution
+    V: torch.Tensor     # policy's critic value estimates
+    R: torch.Tensor     # (immediate) rewards
+    D: torch.Tensor     # termination/truncation flags
+
+    @classmethod
+    def zeros(cls,
+              H: int,           # rollout steps (horizon)
+              N: int,           # no. of environments
+              obs_dim: int,     # observations = state + actions
+              priv_dim: int,    # no. of privileged variables
+              action_dim: int,  # no. of actions
+              device: torch.device | str) -> Phase1Rollout:
+        return cls(
+            O = torch.zeros(H, N, obs_dim, device=device),
+            E = torch.zeros(H, N, priv_dim, device=device),
+            A = torch.zeros(H, N, action_dim, device=device),
+            LP = torch.zeros(H, N, device=device),
+            V = torch.zeros(H, N, device=device),
+            R = torch.zeros(H, N, device=device),
+            D = torch.zeros(H, N, device=device)
+        )
+
+PHASE1_CHECKPOINT = "runs/phase1/model.pt"
+@dataclass
 class Phase1Cfg:
     """Phase 1: jointly train env-factor encoder mu and base policy pi with RL."""
-    env: EnvCfg = field(default_factory=EnvCfg)
-    algorithm: str = "TBD"        # PPO / TRPO / ... (to be decided)
-    z_dim: int = 8                # mu(e_t: 24 dims) -> z_t (RMA uses 8)
-    iterations: int = 1000
-    rollout_steps: int = 60       # 0.24 s at 250 Hz (24 steps at 100 Hz before)
-    # discount: keep the horizon in seconds when the control rate changes,
-    # gamma_250Hz = gamma_100Hz ** 0.4 (0.99 -> 0.996); same for GAE lambda
     seed: int = 0
+    env: EnvCfg = field(default_factory=EnvCfg)
+    algorithm: str = "TBD"  # PPO / TRPO / ... (to be decided)
+    enc: EnvFactorEncoderCfg = field(default_factory=EnvFactorEncoderCfg)
+    policy: BasePolicyCfg = field(default_factory=BasePolicyCfg)
+    z_dim: int = 8          # mu(e_t: 24 dims) -> z_t (RMA uses 8)
+    lr: float = 3e-4
+    iterations: int = 1000
+    rollout_steps: int = 60 # 0.24 s at 250 Hz (24 steps at 100 Hz before)
+    lambd: float = 0.95     # discount: keep the horizon in seconds when the control rate changes,
+    gamma: float = 0.996    # gamma_250Hz = gamma_100Hz ** 0.4 (0.99 -> 0.996); same for GAE lambda
+    clip: float = 0.2       # PPO distribution ratio clip (epsilon)
+    epochs: int = 5
+    minibatches: int = 4
+    
     log_dir: str = "runs/phase1"
-    checkpoint: str = "runs/phase1/model.pt"
+    checkpoint: str = PHASE1_CHECKPOINT
 
+@dataclass
+class Phase2Rollout:
+    Hb: torch.Tensor    # normalized histories
+    Zb: torch.Tensor    # targets mu(e_t)
+
+    @classmethod
+    def zeros(cls,
+              H: int,       # rollout steps (horizon)
+              N: int,       # no. of environments
+              obs_dim: int, # observations = state + actions
+              z_dim: int,   # extrinsics dimension
+              hist_len: int,
+              device: torch.device | str) -> Phase2Rollout:
+        return cls(
+            Hb = torch.zeros(H, N, hist_len, obs_dim, device=device),
+            Zb = torch.zeros(H, N, z_dim, device=device),
+        )
 
 @dataclass
 class Phase2Cfg:
@@ -297,13 +375,16 @@ class Phase2Cfg:
     the policy reuses the latest z_hat in between, in training rollouts too. Histories:
     0.5 s = 125 steps, as in RMA.
     """
+    seed: int = 0
     env: EnvCfg = field(default_factory=lambda: EnvCfg(
         obs=ObsCfg(bottom_history_len=125, top_history_len=125)))
+    phase1_checkpoint: str = PHASE1_CHECKPOINT
+    enc: EnvFactorEncoderCfg = field(default_factory=EnvFactorEncoderCfg)
+    policy: BasePolicyCfg = field(default_factory=BasePolicyCfg)
     adaptation_decimation: int = 2
-    phase1_checkpoint: str = "runs/phase1/model.pt"
+    adaptor: AdaptationModuleCfg = field(default_factory=AdaptationModuleCfg)
     iterations: int = 1000
     rollout_steps: int = 60       # 0.24 s at 250 Hz
     lr: float = 5e-4
-    seed: int = 0
     log_dir: str = "runs/phase2"
     checkpoint: str = "runs/phase2/model.pt"

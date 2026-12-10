@@ -3,7 +3,7 @@ concatenate in this order and check the sizes, so the tables below are the spec.
 
     proprio    x_t      bottom drone's true state          -> bottom history (phi)
     tracking_err x~_t   bottom drone's tracking errors     -> base policy pi
-    prev_action a_{t-1} bottom drone's previous action    -> base policy pi
+    prev_action a_{t-1} bottom drone's previous action     -> base policy pi
     top        o_t^top  top drone: current state + its previous command -> base policy pi,
                         and (as a history) the adaptation modules (Phase 2)
     priv       e_t      privileged environment factors     -> encoder mu (Phase 1 only)
@@ -13,6 +13,32 @@ w / w_hover - 1, vectors in the world frame unless stated otherwise.
 """
 
 import torch
+
+def priv_layout(rotor_lag: bool) -> list[tuple[str, int]]:
+    """e_t layout for the current motor model (29 dims with rotor lag, 24 without)."""
+    return [(k, d) for k, d in PRIV_LAYOUT if rotor_lag or k not in LAG_ONLY]
+
+
+def layout_dim(layout) -> int:
+    return sum(d for _, d in layout)
+
+
+def pack(layout, parts: dict[str, torch.Tensor]) -> torch.Tensor:
+    out = []
+    for name, dim in layout:
+        x = parts[name]
+        x = x.reshape(x.shape[0], -1)
+        assert x.shape[1] == dim, f"{name}: expected {dim}, got {x.shape[1]}"
+        out.append(x)
+    return torch.cat(out, dim=-1)
+
+
+def describe(layout) -> str:
+    rows, i = [], 0
+    for name, dim in layout:
+        rows.append(f"  [{i:2d}:{i + dim:2d}] {name}")
+        i += dim
+    return "\n".join(rows)
 
 # True state of the bottom drone
 # Absolute position is left out: the dynamics do not depend on it (no ground effect modelled)
@@ -71,32 +97,12 @@ TOP_LAYOUT = [
                                 # bottom drone in time on hardware
 ]
 
+# Observations available to policy
+OBSERVATION_LAYOUT = [
+    ("proprio", layout_dim(PROPRIO_LAYOUT)),
+    ("tracking_err", layout_dim(TRACKING_LAYOUT)),
+    ("prev_action", 4),
+    # ("top"),  # TBD
+]
 
 LAG_ONLY = ("rotor_lambda", "rotor_speed")
-
-
-def priv_layout(rotor_lag: bool) -> list[tuple[str, int]]:
-    """e_t layout for the current motor model (29 dims with rotor lag, 24 without)."""
-    return [(k, d) for k, d in PRIV_LAYOUT if rotor_lag or k not in LAG_ONLY]
-
-
-def layout_dim(layout) -> int:
-    return sum(d for _, d in layout)
-
-
-def pack(layout, parts: dict[str, torch.Tensor]) -> torch.Tensor:
-    out = []
-    for name, dim in layout:
-        x = parts[name]
-        x = x.reshape(x.shape[0], -1)
-        assert x.shape[1] == dim, f"{name}: expected {dim}, got {x.shape[1]}"
-        out.append(x)
-    return torch.cat(out, dim=-1)
-
-
-def describe(layout) -> str:
-    rows, i = [], 0
-    for name, dim in layout:
-        rows.append(f"  [{i:2d}:{i + dim:2d}] {name}")
-        i += dim
-    return "\n".join(rows)

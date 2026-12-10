@@ -1,0 +1,3 @@
+- scenarios.py: 131: while True? ensure no "bad" start states for both drones.
+- default/rewards.py: 232/42: reward for action deviation? what is the reference action?
+- observations.py: 104: TBD when to add top drone observations

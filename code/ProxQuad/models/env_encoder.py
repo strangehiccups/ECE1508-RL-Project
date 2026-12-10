@@ -2,19 +2,20 @@
 
 RMA reference: 3-layer MLP (256, 128), e_t in R^17 -> z_t in R^8.
 Here e_t is env.priv_layout (24 dims; 29 with rotor lag, see envs/observations.py).
-Architecture TBD.
 """
 
-import torch
 import torch.nn as nn
 
 
 class EnvFactorEncoder(nn.Module):
-    def __init__(self, priv_dim: int, z_dim: int):
+    """3-layer MLP"""
+    def __init__(self, env_dim, # for now: 22, TBD: consider top drone's observations as well
+                 fc1_dim, fc2_dim,
+                 z_dim):
         super().__init__()
-        self.priv_dim, self.z_dim = priv_dim, z_dim
-        raise NotImplementedError("architecture of mu not decided yet")
+        self.net = nn.Sequential(nn.Linear(env_dim, fc1_dim), nn.ELU(),
+                                 nn.Linear(fc1_dim, fc2_dim), nn.ELU(),
+                                 nn.Linear(fc2_dim, z_dim))
 
-    def forward(self, e: torch.Tensor) -> torch.Tensor:
-        """e (B, priv_dim) -> z (B, z_dim)."""
-        raise NotImplementedError
+    def forward(self, e):
+        return self.net(e)

@@ -16,14 +16,26 @@ import torch.nn as nn
 
 
 class AdaptationModule(nn.Module):
-    def __init__(self, bottom_dim: int, bottom_len: int, top_dim: int, top_len: int,
-                 z_dim: int):
+    """Per-step 2-layer MLP embedding (-> 32) followed by a 3-layer 1-D CNN, then a linear
+    projection to z_hat. Conv (in, out, kernel, stride): (32,32,8,4), (32,32,5,1), (32,32,5,1).
+    With k = 50 the flattened CNN output is 32 * 3 = 96."""
+    def __init__(self, obs_dim, # for now: 22, TBD: consider top drone's observations as well
+                 fc1_dim, fc2_dim,
+                 channels1, kernel1, stride1,
+                 channels2, kernel2, stride2,
+                 channels3, kernel3, stride3,
+                 z_dim, hist_len):
         super().__init__()
-        self.bottom_dim, self.bottom_len = bottom_dim, bottom_len
-        self.top_dim, self.top_len, self.z_dim = top_dim, top_len, z_dim
-        raise NotImplementedError("Phase 2: architecture of phi not decided yet")
+        self.embed = nn.Sequential(nn.Linear(obs_dim, fc1_dim), nn.ELU(),
+                                   nn.Linear(fc1_dim, fc2_dim), nn.ELU())
+        self.conv = nn.Sequential(nn.Conv1d(in_channels=fc2_dim, out_channels=channels1, kernel_size=kernel1, stride=stride1), nn.ELU(),
+                                  nn.Conv1d(in_channels=channels1, out_channels=channels2, kernel_size=kernel2, stride=stride2), nn.ELU(),
+                                  nn.Conv1d(in_channels=channels2, out_channels=channels3, kernel_size=kernel3, stride=stride3), nn.ELU(),
+                                  nn.Flatten())
+        with torch.no_grad():
+            n_flat = self.conv(torch.zeros(1, channels3, hist_len)).shape[-1]
+        self.out = nn.Linear(n_flat, z_dim)
 
-    def forward(self, bottom_hist: torch.Tensor, top_hist: torch.Tensor) -> torch.Tensor:
-        """bottom_hist (B, L_bottom, bottom_dim), top_hist (B, L_top, top_dim)
-        -> z_hat (B, z_dim)."""
-        raise NotImplementedError
+    def forward(self, hist):                       # hist: (B, T, obs_dim), normalized. T = hist_len
+        h = self.embed(hist).transpose(1, 2)       # (B, fc2_dim, T)
+        return self.out(self.conv(h))

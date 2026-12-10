@@ -1,5 +1,3 @@
-"""Running mean/std normalizer (same as code/quad/policy.py, generalized)."""
-
 import torch
 
 
@@ -11,7 +9,7 @@ class RunningNorm:
         self.clip = clip
 
     def update(self, x: torch.Tensor) -> None:
-        x = x.reshape(-1, x.shape[-1])
+        x = x.reshape(-1, x.shape[-1])  # squeeze to ensure scalar (mean & var) estimates
         b_mean, b_var, b_n = x.mean(0), x.var(0, unbiased=False), x.shape[0]
         delta = b_mean - self.mean
         tot = self.count + b_n

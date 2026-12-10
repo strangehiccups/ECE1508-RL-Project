@@ -24,13 +24,13 @@ import torch
 import warp as wp
 
 from ..configs import EnvCfg
-from ..utils.math import quat_to_rotmat
+from ..utils import quat_to_rotmat, RunningNorm
 from .aero import AeroOutput, DownwashModel
 from .controller import GeometricController, flat_attitude
 from .drone import DroneIndex, DroneParams, DroneState
 from .history import TransitionHistory
 from .motor import LaggedQuadraticMotors
-from .observations import (PROPRIO_LAYOUT, TOP_LAYOUT, TRACKING_LAYOUT, layout_dim, pack,
+from .observations import (OBSERVATION_LAYOUT, PROPRIO_LAYOUT, TOP_LAYOUT, TRACKING_LAYOUT, layout_dim, pack,
                            priv_layout)
 from .randomization import DomainRandomizer
 from .rewards import compute_reward, compute_terminations
@@ -43,8 +43,8 @@ class ProxQuadEnv:
     proprio_dim = layout_dim(PROPRIO_LAYOUT)      # true state x_t, history only
     tracking_dim = layout_dim(TRACKING_LAYOUT)    # tracking errors, pi's input
     top_dim = layout_dim(TOP_LAYOUT)
+    obs_dim = layout_dim(OBSERVATION_LAYOUT)
     action_dim = 4
-    bottom_hist_dim = proprio_dim + action_dim    # one step of the bottom history
 
     def __init__(self, cfg: EnvCfg | None = None):
         self.cfg = cfg = cfg or EnvCfg()
@@ -109,15 +109,16 @@ class ProxQuadEnv:
         
         # State and action histories, one per drone with its own length (0 disables a buffer)
         Lb, Lt = cfg.obs.bottom_history_len, cfg.obs.top_history_len
-        self.history = (TransitionHistory(n, Lb, self.bottom_hist_dim, Lt, self.top_dim,
+        self.history_dim = self.proprio_dim + self.action_dim
+        self.history = (TransitionHistory(n, Lb, self.history_dim, Lt, self.top_dim,
                                           self.dev) if Lb > 0 or Lt > 0 else None)
 
         # Set up the iniial actions
         m = cfg.motor
         self.a_hover = 2 * (self.bottom.omega_hover - m.omega_idle) / (m.omega_max - m.omega_idle) - 1     # normalized hover command for bottom drone
-        self.prev_action = torch.full((n, 4), self.a_hover, device=self.dev)                               # previous action of bottom drone
+        self.prev_action = torch.full((n, self.action_dim), self.a_hover, device=self.dev)                 # previous action of bottom drone
         self.top_a_hover = 2 * (self.top.omega_hover - m.omega_idle) / (m.omega_max - m.omega_idle) - 1    # normalized hover command for top drone
-        self.top_prev_action = torch.full((n, 4), self.top_a_hover, device=self.dev)                       # previous action of top drone
+        self.top_prev_action = torch.full((n, self.action_dim), self.top_a_hover, device=self.dev)         # previous action of top drone
         
         # Environment steps
         self.steps = torch.zeros(n, dtype=torch.long, device=self.dev)                                     # number of steps since the last reset
@@ -126,8 +127,8 @@ class ProxQuadEnv:
         self.timing = {"physics": 0.0, "aero": 0.0}   # wall-clock seconds, for profiling
         self._graph = self._capture_graph() if cfg.sim.use_cuda_graph else None   # CUDA graph for the physics substeps
         
-        # Reset all environments and initialize the first observation
-        self.reset()   
+        # Reset all environments and initialize the first full observation
+        self.reset()
 
         # Randomize the episode lengths for the first episode
         if cfg.sim.stagger_first_episode:
@@ -138,7 +139,7 @@ class ProxQuadEnv:
         """Reset envs `ids` (all if None) and return the observation dict."""
         self._reset_idx(torch.arange(self.n, device=self.dev) if ids is None else ids)
         self._prepare()
-        return self._obs
+        return self._full_obs
 
     def step(self, action: torch.Tensor):
         """action (N, 4) in [-1, 1]: per-motor normalized throttle.
@@ -148,7 +149,7 @@ class ProxQuadEnv:
 
         # Store current observation and action in the history.
         if self.history is not None:
-            self.history.push(self._obs, a)
+            self.history.push(self._full_obs, a)
 
         # rotor speeds over the substeps rolled out, actions are held over the control step
         dec = self.cfg.sim.decimation
@@ -209,7 +210,7 @@ class ProxQuadEnv:
         if len(ids) > 0:
             self._reset_idx(ids)  # Reset the finished envs
         self._prepare()
-        return self._obs, reward, done, info
+        return self.get_obs(), reward, done, info
 
     def action_to_omega(self, a: torch.Tensor) -> torch.Tensor:
         # Convert normalized action in [-1, 1] to rotor speeds in rad/s. 
@@ -221,15 +222,29 @@ class ProxQuadEnv:
         m = self.cfg.motor
         return 2.0 * (w - m.omega_idle) / (m.omega_max - m.omega_idle) - 1.0
 
-    def get_obs(self) -> dict[str, torch.Tensor]:
+    def get_full_obs(self) -> dict[str, torch.Tensor]:
         # Return the current observation dict. 
-        return self._obs
+        return self._full_obs
+
+    def get_obs(self) -> torch.Tensor:
+        obs = pack(OBSERVATION_LAYOUT, self._full_obs)
+        return obs
+
+    def get_priv(self) -> torch.Tensor:
+        priv = self._full_obs["priv"]
+        return priv
 
     def get_history(self) -> dict[str, torch.Tensor]:
         """Phase 2 input: {"bottom": (N, L_bottom, 22), "top": (N, L_top, 22)}, oldest first; 
         only the buffers with a length > 0 in cfg.obs. Views: clone() to keep."""
         assert self.history is not None, "set cfg.obs.bottom/top_history_len > 0"
         return self.history.get()
+
+    # def norm_hist(self, norm: RunningNorm):
+    #     """normalised state part of the history (B, T, obs_dim) with the (frozen) obs normalizer"""
+    #     x = ((self.history[..., :self.state_dim] - norm.mean[:self.state_dim])
+    #         / torch.sqrt(norm.var[:self.state_dim] + 1e-8)).clamp(-10, 10)
+    #     return torch.cat([x, self.hist[..., self.state_dim:]], dim=-1)
 
     # ------------------------------------------------------------------ internals
     def _state(self, which: str) -> DroneState:
@@ -311,9 +326,9 @@ class ProxQuadEnv:
         self.timing["aero"] += time.perf_counter() - t0  # To time the downwash computation
         
         # Build the observation dict
-        self._obs = self._build_obs(bot, top, self._tracking_errors(bot))
+        self._full_obs = self._build_full_obs(bot, top, self._tracking_errors(bot))
 
-    def _build_obs(self, bot: DroneState, top: DroneState, err: dict[str, torch.Tensor]):
+    def _build_full_obs(self, bot: DroneState, top: DroneState, err: dict[str, torch.Tensor]):
         # Build the observation dict, including the proprioception, the top drone's state, and the privileged factors.
         bp = self.bottom
 
