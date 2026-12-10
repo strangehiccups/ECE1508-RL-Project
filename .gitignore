@@ -2,6 +2,8 @@
 __pycache__/
 *.pyc
 *.pkl
-events.out.tfevents.*
 .DS_Store
-runs/
+*.mp4
+code/runs/*/eval/
+code/runs/*/snapshot_eval/
+code/runs/*/result_analysis/

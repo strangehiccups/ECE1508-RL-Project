@@ -3,8 +3,7 @@
 Run from code/ after `scripts.evaluate --phase 2 --ablate-z`:
     python -m ProxQuad.eval.make_figures --run runs/phase2_circles
 Reads <run>/eval/summary.json, <run>/eval/onset.npz and the TensorBoard logs; writes PNGs
-to ProxQuad/docs/figures/<run name>/ (or --out). Figures whose inputs are missing are
-skipped.
+to <run>/result_analysis/ (or --out). Figures whose inputs are missing are skipped.
 """
 
 import argparse
@@ -19,7 +18,6 @@ import matplotlib.pyplot as plt  # noqa: E402
 import numpy as np  # noqa: E402
 from matplotlib.lines import Line2D  # noqa: E402
 
-DOCS = Path(__file__).resolve().parents[1] / "docs" / "figures"
 INK, INK_2, GRID, SURFACE = "#191919", "#666666", "#e6e6e6", "#ffffff"
 CONTROLLERS = {   # summary key: label, color (fixed per controller in every figure)
     "policy": ("π on ẑ (RMA)", "#257de0"),
@@ -244,11 +242,11 @@ def main() -> None:
     p.add_argument("--phase1", help="Phase 1 run dir (default: from the Phase 2 checkpoint)")
     p.add_argument("--eval", help="evaluation dir (default: <run>/eval)")
     p.add_argument("--onset-scenario", default="shuttle_under")
-    p.add_argument("--out", help="output dir (default: ProxQuad/docs/figures/<run name>)")
+    p.add_argument("--out", help="output dir (default: <run>/result_analysis)")
     args = p.parse_args()
     run = Path(args.run)
     ev = Path(args.eval) if args.eval else run / "eval"
-    out = Path(args.out) if args.out else DOCS / run.name
+    out = Path(args.out) if args.out else run / "result_analysis"
     out.mkdir(parents=True, exist_ok=True)
     S = json.loads((ev / "summary.json").read_text())
     p1, snapshot = phase1_source(run, args.phase1)

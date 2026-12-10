@@ -3,6 +3,7 @@ name = "code"
 version = "0.1.0"
 requires-python = ">=3.14"
 dependencies = [
+    "imageio-ffmpeg>=0.8.2",
     "ipykernel>=7.4.0",
     "matplotlib>=3.11.2",
     "mediapy>=1.2.7",

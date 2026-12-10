@@ -46,9 +46,11 @@ ProxQuad/
 ├── algos/                   phase1.py + storage.py (PPO), phase2.py (φ regression)
 ├── eval/                    controllers, seeded rollouts, metrics, report, make_figures
 ├── utils/                   rotation math, running normalizer
-├── scripts/                 train_phase1/2, evaluate, view_episode
-└── docs/figures/<run>/      report figures of each run (eval/make_figures.py)
+└── scripts/                 train_phase1/2, evaluate, view_episode
 ```
+
+Report figures of each Phase 2 run (`eval/make_figures.py`) go to
+`code/runs/<run>/result_analysis/`.
 
 The whole pipeline (setup, both phases, evaluation, figures, videos) runs from the
 notebook `code/main.ipynb`, which calls the scripts below; `QUICK = True` checks it in
@@ -168,7 +170,7 @@ Confirmed 2026-11-18 (simulation first; hardware questions deferred):
   crossing), circle_opposite (repeated crossings, trained) and shuttle_under (sharp
   crossings, unseen); π on ẑ, π on the true z, z = mean / z = 0 and geometric+UDE, 4096
   envs. No no-downwash run. `eval/make_figures.py` draws per run, into
-  `docs/figures/<run>/`: position RMS per scenario (p95 whiskers) and per wake-strength bin,
+  `runs/<run>/result_analysis/`: position RMS per scenario (p95 whiskers) and per wake-strength bin,
   encounter onset peak and recovery time (scenarios with ≥ 20 encounters), shuttle_under
   onset averages (from `eval/onset.npz`, written by `evaluate.py`), the z ablation with the
   share of the z gap φ closes, and training curves (Phase 1 return and crash rate, Phase 2
