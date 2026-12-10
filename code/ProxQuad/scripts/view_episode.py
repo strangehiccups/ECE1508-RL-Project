@@ -23,7 +23,11 @@ import sys
 import time
 
 if "--video" in sys.argv:
-    os.environ.setdefault("MUJOCO_GL", "egl")   # headless rendering, also over SSH
+    # headless rendering, also over SSH
+    if sys.platform.startswith("linux"):
+        os.environ.setdefault("MUJOCO_GL", "egl")
+    else:
+        os.environ.setdefault("MUJOCO_GL", "glfw")  # Windows and macOS
 
 import mujoco
 import numpy as np
@@ -188,6 +192,7 @@ def run_live(args, env, ctrl, m, d, drawer) -> None:
 
 
 def run_video(args, env, ctrl, m, d, drawer) -> None:
+    import imageio_ffmpeg
     import mediapy
     W, H = args.size
     m.vis.global_.offwidth = max(m.vis.global_.offwidth, W)
@@ -207,6 +212,7 @@ def run_video(args, env, ctrl, m, d, drawer) -> None:
         frames.append(r.render())
     r.close()
     os.makedirs(os.path.dirname(os.path.abspath(args.video)), exist_ok=True)
+    mediapy.set_ffmpeg(imageio_ffmpeg.get_ffmpeg_exe())
     mediapy.write_video(args.video, frames, fps=args.fps)
     print(f"wrote {args.video}: {len(frames)} frames, {args.seconds:.1f} s")
 
