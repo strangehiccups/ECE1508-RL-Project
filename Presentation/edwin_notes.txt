@@ -1,0 +1,72 @@
+algos/envs/observations.py
+privileged observations (dim=24/29 (without wake_drag)):
+("mass_ratio", 1),          # true / nominal mass
+("inertia_ratio", 2),       # true / nominal inertia: [xx = yy, zz]
+("com_offset", 3),          # CoM - geometric center, body frame / arm
+("motor_factor", 4),        # per-rotor k_f factor
+("rotor_lambda", 1),        # lag bandwidth / nominal 10.51            (rotor_lag only)
+("gust_force", 3),
+# episode constants of the wake (DownwashModel.episode_params), each / range midpoint.
+# Planned: + wake_delay_scale once the transport delay exists (README "Planned").
+("wake_gain", 1),           # jet speed gain k_w
+("wake_spread", 1),         # jet spread rate k_s
+("rotor_wake_coeff", 1),    # rotor model's random coefficient: efficiency gain
+							# (tier A) or solidity (tier B)
+("airframe_cda", 1),        # drag coefficient x area of the airframe in the wake
+# hidden actuator state: the 95 ms lag makes (x_t, a_{t-1}) non-Markov. Kept in e_t
+# (confirmed 2026-11-18); revisit x_t if the hardware reports ESC rpm. Without the
+# lag it equals the command, i.e. duplicates a_{t-1}, so it is dropped.
+("rotor_speed", 4),         # w / w_hover - 1                           (rotor_lag only)
+# downwash over the next control interval
+("rotor_thrust_ratio", 4),  # "efficiency degradation" per rotor
+("wake_drag", 3),           # airframe drag in the wake (deterministic). The OU
+							# turbulence force / torque still act on the drone but
+							# are not in e_t: no history can predict them, so phi
+							# could not reproduce them. Downwash tilt torque comes
+							# from the per-rotor thrust ratios above.
+							
+algos/envs/prox_quad_env.py
+step()
+	-> _prepare()
+		-> _build_obs(): updates:
+			- proprio (self/bot's vel3, rotmat9, ang_vel3)
+			- tracking errors (pos3, vel3, rot9, ang_vel3)
+			- wake (randomised only upon reset)
+			- [PRIV] mass_ratio, inertia_ratio, com_offset, motor_factor, rotor_lambda (randomised only upon reset)
+			- [PRIV] gust_force (randomised every step)
+			- [PRIV] wake_gain, wake_spread, rotor_wake_coeff, airframe_cda (randomised only upon reset)
+			- [PRIV] rotor_speed
+			- [PRIV] rotor_thrust_ratio
+			- [PRIV] wake_drag (randomised only upon reset)
+			- top_obs (rel_pos, rel_vel, top.Rot, top.w, top.prev_action)
+			
+algos/models/base_policy.py
+- base_policy init weights clip instead of multiply by gain? initial weights are uniformly distributed (-sqrt(k),sqrt(k)), k = 1/in_dim
+- base_policy log_std_bounds -ve?
+
+==================Model Hyperparameters==================
+action_dim=4
+priv_dim=24/29
+z_dim=8
+proprio_dim=3+9+3=15
+bottom_dim=proprio_dim + action_dim = 19 (a.k.a. bottom_hist_dim)
+top_dim=3+3+9+3+4=22
+tracking_dim=3+3+9+3=18
+obs_dim=tracking_dim + action_dim + top_dim = 44
+bottom_history_len=top_history_len=50 (hist_len)
+
+encoder MLP: priv_dim -> 256elu -> 128elu -> z_dim
+
+adaptation:
+	mlp_bot: bottom_dim -> 32elu -> 32elu
+	mlp_top: 	top_dim -> 32elu -> 32elu
+	embed = [bottom_hist -> mlp_bot -> [32 x hist_len]
+			    top_hist -> mlp_top -> [32 x hist_len]] [64 x hist_len]
+	1d-CNN: embed -> 64 -> 32 -> elu (k=8, s=4) [L: 50 -> 11]
+				  -> 32 -> 32 -> elu (k=5, s=1)	[L: 11 -> 7]
+				  -> 32 -> 32 -> elu (k=5, s=1) [L: 7 -> 3]
+	head MLP: 1d-CNN.flatten() [32*3 = 96] -> z_dim
+	
+base_policy MLP: (obs_dim + z_dim = 52) -> 128elu -> 128elu -> action_dim
+
+critic MLP: obs_dim -> 256elu -> 256elu -> 1
