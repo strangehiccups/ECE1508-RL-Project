@@ -1,7 +1,8 @@
 """Adaptation module phi (Phase 2): state-action histories of BOTH drones -> z_hat_t,
 regressed onto z_t = mu(e_t) of the frozen Phase 1 encoder.
 
-Inputs at time t (env.get_history(), oldest first, zero-padded after a reset):
+Inputs at time t (env.get_history(), oldest first; after a reset every slot holds the
+start state with the hover command, see envs/history.py):
     bottom: (B, L, 15 + 4)   own [x_k, a_k]: true state (v, R, w) + action
     top:    (B, L, 22)       top drone [s_k, u_{k-1}] (TOP_LAYOUT)
 The top history lets phi tell "heavy / weak motors" from "in the wake" (both look like a
