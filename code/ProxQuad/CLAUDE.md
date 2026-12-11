@@ -1,7 +1,9 @@
 # ProxQuad: notes for Claude
 
 Design, decisions and open [CONFIRM] items: `README.md`. This file: how to run things and
-the results log. `runs/` is gitignored, so results live only on this machine and here.
+the results log. `runs/` is in git with checkpoints, TensorBoard logs and `done` markers only;
+evaluations (`eval/`, `snapshot_eval/`) and videos are gitignored, and `main.ipynb`
+regenerates the Phase 2 evaluation and the videos.
 
 ## Running (from `code/`)
 
@@ -27,7 +29,7 @@ The venv is `code/.venv` (`uv sync`); run through `uv` with `PYTHONPATH=$PWD`.
 - Video: `PYTHONPATH=$PWD uv run python -m ProxQuad.scripts.view_episode --checkpoint runs/<name>/model.pt --scenario <s> --video out.mp4`
   (the live viewer without `--video` opens a window: give the user the command, don't leave it running)
 - Report figures: `PYTHONPATH=$PWD uv run python -m ProxQuad.eval.make_figures --run runs/<phase2> [--phase1 runs/<phase1>]`
-  writes `ProxQuad/docs/figures/<phase2>/` (needs the Phase 2 eval with `--ablate-z`)
+  writes `runs/<phase2>/result_analysis/` (needs the Phase 2 eval with `--ablate-z`)
 - TensorBoard: `uv run tensorboard --logdir runs/<name>`
 
 Scenarios (`envs/scenarios.py`, in `SCENARIOS` order): hover_over, pass_over,
