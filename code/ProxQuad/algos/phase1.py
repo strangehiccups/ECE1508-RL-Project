@@ -149,7 +149,7 @@ class Phase1Trainer:
             # Backpropagation
             self.opt.zero_grad()
             loss.backward()
-            nn.utils.clip_grad_norm_(self.actor_params, ppo.max_grad_norm) 
+            nn.utils.clip_grad_norm_(self.actor_params, ppo.max_grad_norm)
             nn.utils.clip_grad_norm_(self.critic_params, ppo.max_grad_norm)
             self.opt.step()
 
