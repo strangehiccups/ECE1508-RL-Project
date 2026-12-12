@@ -250,13 +250,16 @@ def main() -> None:
     out.mkdir(parents=True, exist_ok=True)
     S = json.loads((ev / "summary.json").read_text())
     p1, snapshot = phase1_source(run, args.phase1)
+    # a run dir can hold logs of several trainings: use the ones that made the checkpoints
+    from .reward_curves import pick_logs   # here, not at the top: reward_curves imports this module
+    log1, log2 = pick_logs(p1, run)
     for name, path in (
             ("tracking per scenario", scenario_figure(S, out)),
             ("tracking by wake strength", wake_figure(S, out)),
             ("wake encounters", encounter_figure(S, out)),
             (f"{args.onset_scenario} onsets", onset_figure(ev / "onset.npz", args.onset_scenario, out)),
             ("z ablation", ablation_figure(S, out)),
-            ("training curves", training_figure(p1, run, out, snapshot))):
+            ("training curves", training_figure(log1, log2, out, snapshot))):
         print(f"{name:26s} {path or 'skipped (inputs missing)'}")
 
 

@@ -131,7 +131,8 @@ class Phase2Trainer:
     @torch.no_grad()
     def _update_norms(self, h: dict[str, torch.Tensor]) -> None:
         """phi's normalizers from the newest history entry only (each step counted once);
-        envs that just reset are skipped: their newest entry is zero padding."""
+        envs that just reset are skipped: their history is the start state copied into
+        every slot (envs/history.py), not an observed step."""
         keep = ~self.just_reset
         if keep.any():
             self.phi.update_norm(h["bottom"][keep, -1], h["top"][keep, -1])
