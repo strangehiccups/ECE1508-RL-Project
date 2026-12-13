@@ -116,9 +116,9 @@ class Phase1Trainer:
             # Use an adaptive learning rate if enabled
             if ppo.schedule == "adaptive":
                 # Reduce learning rate if two policies are far apart (kl>2*kl_desired), and vice versa
-                if kl > 2*ppo.desired_kl: 
+                if kl > 2*ppo.desired_kl:
                     self.lr /= 1.5
-                if kl < 0.5*ppo.desired_kl: 
+                if kl < 0.5*ppo.desired_kl:
                     self.lr *= 1.5
                 self.lr = min(max(self.lr, ppo.lr_bounds[0]), ppo.lr_bounds[1])
                 for g in self.opt.param_groups:

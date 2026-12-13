@@ -33,7 +33,7 @@ step()
 			- tracking errors (pos3, vel3, rot9, ang_vel3)
 			- wake (randomised only upon reset)
 			- [PRIV] mass_ratio, inertia_ratio, com_offset, motor_factor, rotor_lambda (randomised only upon reset)
-			- [PRIV] gust_force (randomised every step)
+			- [PRIV] gust_force (randomised only upon reset)
 			- [PRIV] wake_gain, wake_spread, rotor_wake_coeff, airframe_cda (randomised only upon reset)
 			- [PRIV] rotor_speed
 			- [PRIV] rotor_thrust_ratio
