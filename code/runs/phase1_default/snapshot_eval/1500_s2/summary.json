@@ -1,0 +1,209 @@
+{
+  "policy": {
+    "hover_over": {
+      "episodes": 1022,
+      "crash_pct": 0.0,
+      "crash_ground_pct": 0.0,
+      "crash_flipped_pct": 0.0,
+      "crash_lost_pct": 0.0,
+      "crash_collision_pct": 0.0,
+      "crash_nan_pct": 0.0,
+      "pos_rms_cm_mean": 2.2395212650299072,
+      "pos_rms_cm_p95": 4.681682586669922,
+      "pos_rms_cm_max": 8.35416030883789,
+      "act_rate_mean": 0.049916207790374756,
+      "sat_pct_mean": 0.0,
+      "enc_count": 15,
+      "enc_onset_peak_cm_mean": 1.2230291167895,
+      "enc_onset_peak_cm_p95": 2.0319277763366697,
+      "enc_recover_s_mean": NaN,
+      "enc_recovered_pct": NaN,
+      "wake": {
+        "none": {
+          "share": 0.0,
+          "pos_rms_cm": NaN
+        },
+        "0.9-1": {
+          "share": 0.013455517085654073,
+          "pos_rms_cm": 0.9761327877640724
+        },
+        "0.8-0.9": {
+          "share": 0.45897561342766824,
+          "pos_rms_cm": 1.5590975061058998
+        },
+        "0.7-0.8": {
+          "share": 0.4138574439259371,
+          "pos_rms_cm": 2.738996222615242
+        },
+        "<0.7": {
+          "share": 0.11371142556074063,
+          "pos_rms_cm": 4.371075704693794
+        }
+      }
+    },
+    "pass_over": {
+      "episodes": 985,
+      "crash_pct": 0.0,
+      "crash_ground_pct": 0.0,
+      "crash_flipped_pct": 0.0,
+      "crash_lost_pct": 0.0,
+      "crash_collision_pct": 0.0,
+      "crash_nan_pct": 0.0,
+      "pos_rms_cm_mean": 1.133687973022461,
+      "pos_rms_cm_p95": 1.8439277410507202,
+      "pos_rms_cm_max": 3.1560347080230713,
+      "act_rate_mean": 0.010634862817823887,
+      "sat_pct_mean": 0.0,
+      "enc_count": 921,
+      "enc_onset_peak_cm_mean": 1.83487823181639,
+      "enc_onset_peak_cm_p95": 3.5295870304107666,
+      "enc_recover_s_mean": 0.6734754098360656,
+      "enc_recovered_pct": 99.3485342019544,
+      "wake": {
+        "none": {
+          "share": 0.5478383443967201,
+          "pos_rms_cm": 0.6676200777292252
+        },
+        "0.9-1": {
+          "share": 0.24275126903553298,
+          "pos_rms_cm": 1.0312236845493317
+        },
+        "0.8-0.9": {
+          "share": 0.1256149941429129,
+          "pos_rms_cm": 1.667245291173458
+        },
+        "0.7-0.8": {
+          "share": 0.06991409605622803,
+          "pos_rms_cm": 2.406911551952362
+        },
+        "<0.7": {
+          "share": 0.013881296368606013,
+          "pos_rms_cm": 3.429527208209038
+        }
+      }
+    },
+    "circle_opposite": {
+      "episodes": 1022,
+      "crash_pct": 0.0,
+      "crash_ground_pct": 0.0,
+      "crash_flipped_pct": 0.0,
+      "crash_lost_pct": 0.0,
+      "crash_collision_pct": 0.0,
+      "crash_nan_pct": 0.0,
+      "pos_rms_cm_mean": 1.765120029449463,
+      "pos_rms_cm_p95": 3.024348735809326,
+      "pos_rms_cm_max": 5.995558738708496,
+      "act_rate_mean": 0.00833998154848814,
+      "sat_pct_mean": 0.0,
+      "enc_count": 2578,
+      "enc_onset_peak_cm_mean": 2.810565743280345,
+      "enc_onset_peak_cm_p95": 5.666047620773315,
+      "enc_recover_s_mean": 1.3742384887839434,
+      "enc_recovered_pct": 71.56738487536967,
+      "wake": {
+        "none": {
+          "share": 0.6109716995333434,
+          "pos_rms_cm": 1.742769405245781
+        },
+        "0.9-1": {
+          "share": 0.20592051783832604,
+          "pos_rms_cm": 1.9926777109503746
+        },
+        "0.8-0.9": {
+          "share": 0.10176576847809725,
+          "pos_rms_cm": 2.0988348871469498
+        },
+        "0.7-0.8": {
+          "share": 0.06597922625319885,
+          "pos_rms_cm": 2.344823442399502
+        },
+        "<0.7": {
+          "share": 0.015362787897034472,
+          "pos_rms_cm": 2.587256021797657
+        }
+      }
+    },
+    "shuttle_under": {
+      "episodes": 1067,
+      "crash_pct": 0.0,
+      "crash_ground_pct": 0.0,
+      "crash_flipped_pct": 0.0,
+      "crash_lost_pct": 0.0,
+      "crash_collision_pct": 0.0,
+      "crash_nan_pct": 0.0,
+      "pos_rms_cm_mean": 1.5093376636505127,
+      "pos_rms_cm_p95": 2.671637535095215,
+      "pos_rms_cm_max": 5.0660905838012695,
+      "act_rate_mean": 0.014959368854761124,
+      "sat_pct_mean": 0.0,
+      "enc_count": 3345,
+      "enc_onset_peak_cm_mean": 2.51686523324171,
+      "enc_onset_peak_cm_p95": 5.327156448364256,
+      "enc_recover_s_mean": 0.5133627992633518,
+      "enc_recovered_pct": 93.65298378751294,
+      "wake": {
+        "none": {
+          "share": 0.21679475164011247,
+          "pos_rms_cm": 1.0028316639363766
+        },
+        "0.9-1": {
+          "share": 0.45067190541417346,
+          "pos_rms_cm": 1.365533471107483
+        },
+        "0.8-0.9": {
+          "share": 0.18757695912335087,
+          "pos_rms_cm": 1.9010037183761597
+        },
+        "0.7-0.8": {
+          "share": 0.11708889049095235,
+          "pos_rms_cm": 2.4022962898015976
+        },
+        "<0.7": {
+          "share": 0.027867493331410857,
+          "pos_rms_cm": 2.8978735208511353
+        }
+      }
+    },
+    "all": {
+      "episodes": 4096,
+      "crash_pct": 0.0,
+      "crash_ground_pct": 0.0,
+      "crash_flipped_pct": 0.0,
+      "crash_lost_pct": 0.0,
+      "crash_collision_pct": 0.0,
+      "crash_nan_pct": 0.0,
+      "pos_rms_cm_mean": 1.6650121212005615,
+      "pos_rms_cm_p95": 3.3845887184143066,
+      "pos_rms_cm_max": 8.35416030883789,
+      "act_rate_mean": 0.02098994515836239,
+      "sat_pct_mean": 0.0,
+      "enc_count": 6859,
+      "enc_onset_peak_cm_mean": 2.532850412541914,
+      "enc_onset_peak_cm_p95": 5.342069911956787,
+      "enc_recover_s_mean": 0.8147952667167544,
+      "enc_recovered_pct": 86.05139809277517,
+      "wake": {
+        "none": {
+          "share": 0.34066256009615387,
+          "pos_rms_cm": 1.3031653128564358
+        },
+        "0.9-1": {
+          "share": 0.23051250751201924,
+          "pos_rms_cm": 1.4553060755133629
+        },
+        "0.8-0.9": {
+          "share": 0.21898268479567307,
+          "pos_rms_cm": 1.7238983884453773
+        },
+        "0.7-0.8": {
+          "share": 0.16703913762019232,
+          "pos_rms_cm": 2.610844373703003
+        },
+        "<0.7": {
+          "share": 0.04280310997596154,
+          "pos_rms_cm": 3.950408846139908
+        }
+      }
+    }
+  }
+}

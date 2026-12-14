@@ -7,7 +7,7 @@ hovered at its start state for the whole window:
     top:    [s_k^top, u_{k-1}^top] TOP_LAYOUT: the top's state and the command it flew
                                    with over the step before (same entry pi sees)
 The adaptation module phi reads both. The lengths are independent (ObsCfg) and must cover
-the longest wake transport delay once that is on (README "Planned").
+the longest wake transport delay once that is on.
 A length of 0 disables that buffer.
 """
 

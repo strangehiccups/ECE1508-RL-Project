@@ -3,6 +3,9 @@ __pycache__/
 *.pyc
 *.pkl
 .DS_Store
+code/runs/*
+!code/runs/phase1_default/
+!code/runs/phase2_default/
 *.mp4
 code/runs/*/eval/
 code/runs/*/snapshot_eval/
@@ -10,4 +13,3 @@ code/runs/*/result_analysis/
 Presentation/notes.txt
 Presentation/script.docx
 Presentation/presentation_draft.pptx
-Presentation/presentation.mp4

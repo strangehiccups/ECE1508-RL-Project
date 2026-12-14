@@ -8,7 +8,7 @@ The downwash on the bottom drone is split into two independent, swappable parts:
               (axial inflow per rotor, commanded thrust) -> thrust ratio (N, 4)
 
 DownwashModel (downwash.py) composes them, adds airframe drag and turbulence, and
-returns an AeroOutput. Higher-fidelity tiers (README "Downwash fidelity") plug in by
+returns an AeroOutput. Higher-fidelity tiers plug in by
 implementing one of these two interfaces; the env does not change.
 """
 

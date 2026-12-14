@@ -45,7 +45,7 @@ class MotorCfg:
 
 
 # ---------------------------------------------------------------------------
-# Bottom drone: pure RL, no base controller (residual mode planned, README)
+# Bottom drone: pure RL, no base controller (residual mode planned)
 # ---------------------------------------------------------------------------
 @dataclass
 class ActionCfg:
@@ -212,8 +212,7 @@ class AeroCfg:
     turb_force_std: float = 0.05        # fraction of weight at intensity 1     
     turb_torque_std: float = 0.015      # fraction of weight x arm at intensity 1
     turb_corr_time: float = 0.1         # s
-    # TODO(fidelity): delay the wake by its travel time (top-state ring buffer); design in
-    # README "Planned: wake transport delay"
+    # TODO(fidelity): delay the wake by its travel time (top-state ring buffer)
     transport_delay: bool = False
     # planned: per-episode random scale on the travel time, so the policy cannot rely on
     # one modelled delay; goes into e_t as wake_delay_scale 
@@ -279,7 +278,7 @@ class ObsCfg:
     # Phase 2 histories, one per drone, in env steps (0 disables; Phase 1 needs neither).
     # Both feed the adaptation module phi (RMA: 0.5 s = 50 steps at 100 Hz). Once the
     # randomized transport delay is on, both must cover the longest
-    # delay (~3 s = 300 steps, or a downsampled window / GRU; README "Planned").
+    # delay (~3 s = 300 steps, or a downsampled window / GRU).
     bottom_history_len: int = 0
     top_history_len: int = 0
 
@@ -306,7 +305,7 @@ class EnvCfg:
 @dataclass
 class PolicyCfg:
     """pi: MLP -> mean of a diagonal Gaussian; log std is a learned state-independent
-    vector. spectral_norm: Lipschitz bound by construction (ablation, README)."""
+    vector. spectral_norm: Lipschitz bound by construction (ablation)."""
     hidden: tuple[int, ...] = (128, 128)
     activation: str = "elu"           # must be 1-Lipschitz (elu / relu / tanh)
     spectral_norm: bool = False
