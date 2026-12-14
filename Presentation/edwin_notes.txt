@@ -42,7 +42,6 @@ step()
 			
 algos/models/base_policy.py
 - base_policy init weights clip instead of multiply by gain? initial weights are uniformly distributed (-sqrt(k),sqrt(k)), k = 1/in_dim
-- base_policy log_std_bounds -ve?
 
 ==================Model Hyperparameters==================
 action_dim=4
