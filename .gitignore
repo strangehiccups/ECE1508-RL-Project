@@ -7,3 +7,7 @@ __pycache__/
 code/runs/*/eval/
 code/runs/*/snapshot_eval/
 code/runs/*/result_analysis/
+Presentation/notes.txt
+Presentation/script.docx
+Presentation/presentation_draft.pptx
+Presentation/presentation.mp4
