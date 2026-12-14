@@ -10,7 +10,7 @@ sag in the bottom history) and predict the downwash from where the top drone is.
 
 RMA: per-step 2-layer MLP embedding (32) -> 3 x 1-D conv over time -> flatten -> linear.
 Here each drone has its own embedding; the two are stacked as channels, so every conv
-layer mixes both drones at every time step. GRU memory: README "Planned".
+layer mixes both drones at every time step. GRU memory: planned.
 """
 
 import torch

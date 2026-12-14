@@ -30,7 +30,7 @@ class DownwashModel:
 
     def __init__(self, cfg: AeroCfg, num_envs: int, device: torch.device):
         if cfg.transport_delay:
-            raise NotImplementedError("wake transport delay (README, downwash fidelity)")
+            raise NotImplementedError("wake transport delay")
         self.cfg, self.n, self.dev = cfg, num_envs, device
         rho = cfg.air_density
         self.wake: WakeModel = WAKE_MODELS[cfg.wake.model](cfg.wake, rho, num_envs, device)

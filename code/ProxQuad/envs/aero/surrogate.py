@@ -6,7 +6,7 @@ state of the two drones (+ top thrust, + sizes) to the per-rotor inflow or direc
 the force/torque. Inference is one small MLP forward per env per control step, so it is
 cheap enough for training; the cost is collecting and fitting the data.
 
-Not implemented: needs a decision on the data source first (README, open decisions).
+Not implemented: needs a decision on the data source first.
 """
 
 from .base import WakeModel

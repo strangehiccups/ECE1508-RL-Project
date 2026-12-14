@@ -41,7 +41,7 @@ PRIV_LAYOUT = [
     ("rotor_lambda", 1),        # lag bandwidth / nominal 10.51            (rotor_lag only)
     ("gust_force", 3),
     # episode constants of the wake (DownwashModel.episode_params), each / range midpoint.
-    # Planned: + wake_delay_scale once the transport delay exists (README "Planned").
+    # Planned: + wake_delay_scale once the transport delay exists.
     ("wake_gain", 1),           # jet speed gain k_w
     ("wake_spread", 1),         # jet spread rate k_s
     ("rotor_wake_coeff", 1),    # rotor model's random coefficient: efficiency gain
