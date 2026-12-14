@@ -12,6 +12,7 @@ if __name__ == "__main__":
     p = argparse.ArgumentParser()
     p.add_argument("--num-envs", type=int)
     p.add_argument("--iterations", type=int)
+    p.add_argument("--lr-schedule", choices=["adaptive", "fixed"], default="adaptive")
     p.add_argument("--log-dir")
     args = p.parse_args()
 
@@ -20,6 +21,8 @@ if __name__ == "__main__":
         cfg.env.sim.num_envs = args.num_envs
     if args.iterations:
         cfg.iterations = args.iterations
+    if args.lr_schedule:
+        cfg.ppo.schedule = args.lr_schedule
     if args.log_dir:
         cfg.log_dir, cfg.checkpoint = args.log_dir, f"{args.log_dir}/model.pt"
     Phase1Trainer(cfg).train()
