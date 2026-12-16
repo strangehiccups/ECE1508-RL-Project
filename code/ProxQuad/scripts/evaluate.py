@@ -11,6 +11,13 @@ Run from code/:
     python -m ProxQuad.scripts.evaluate --phase 2 --checkpoint runs/phase2_circles/model.pt --ablate-z
 Phase 2: pi on z_hat from phi ("policy"), against the same pi on the true z = mu(e_t)
 ("z=true"); --ablate-z adds z=0 and z=mean.
+--ude adds the geometric controller + UDE ("geometric+UDE", env.cfg.robust_controller)
+as a second baseline, on the same episodes. It does not depend on the checkpoint, so one
+run gives its numbers for every policy evaluated with the same --envs, --seed and
+--scenarios:
+    python -m ProxQuad.scripts.evaluate --phase 2 --checkpoint runs/phase2_default/model.pt \
+        --ude --scenarios hover_over pass_over circle_opposite shuttle_under \
+        --out runs/phase2_default/eval_ude
 """
 
 import argparse
@@ -22,8 +29,8 @@ from pathlib import Path
 from ..configs import EnvCfg
 from ..envs import ProxQuadEnv
 from ..envs.scenarios import SCENARIOS
-from ..eval import (GeometricBaseline, Phase1Policy, Phase2Policy, load_phase1,
-                    load_phase2, print_summary, rollout, save_onset, save_plots, save_summary,
+from ..eval import (GeometricBaseline, Phase1Policy, Phase2Policy, RobustGeometricBaseline,
+                    load_phase1, load_phase2, print_summary, rollout, save_onset, save_plots, save_summary,
                     summarize)
 
 
@@ -35,6 +42,8 @@ def parse_args():
     p.add_argument("--seed", type=int, default=0)
     p.add_argument("--scenarios", nargs="+", choices=SCENARIOS, default=list(SCENARIOS))
     p.add_argument("--no-baseline", action="store_true", help="skip the geometric baseline")
+    p.add_argument("--ude", action="store_true",
+                   help="also run the geometric + UDE baseline (env.cfg.robust_controller)")
     p.add_argument("--ablate-z", action="store_true", help="also run pi with z = 0 and z = mean z")
     p.add_argument("--no-downwash", action="store_true")
     p.add_argument("--settle-s", type=float, default=2.0,
@@ -68,6 +77,8 @@ def main() -> None:
         controllers = [policy]
     if not args.no_baseline:
         controllers.append(GeometricBaseline(env))
+    if args.ude:   # geometric + UDE: the non-learned counterpart of phi (report, Table 2)
+        controllers.append(RobustGeometricBaseline(env))
 
     recs = []
     for ctrl in controllers:
