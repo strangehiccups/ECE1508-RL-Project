@@ -23,9 +23,17 @@ iterations; the curve still shows the rise.
 When a run dir holds TensorBoard logs of several trainings, the Phase 1 log is the one whose
 final action std matches model.pt, and the Phase 2 log the one from the same machine.
 
+Several runs on the same plots: pass JSON lists of run dirs (paired by position). Each run is
+named after its Phase 1 dir without the "phase1_" prefix (runs/phase1_run_1 -> "run_1") and gets
+its own colour; the geometric lines are the same for all runs. The runs must start Phase 2 from
+the same Phase 1 snapshot.
+
 Run from code/:
     python -m ProxQuad.eval.reward_curves --phase1 runs/phase1_default --phase2 runs/phase2_default
-Writes <out>/reward_curves_all.png, <out>/reward_curves.png and <out>/returns.json (the flat lines; reused unless --force).
+    python -m ProxQuad.eval.reward_curves --phase1 '["runs/phase1_run_1", "runs/phase1_run_2"]' \
+        --phase2 '["runs/phase2_run_1", "runs/phase2_run_2"]'
+Writes <out>/reward_curves_all.png, <out>/reward_curves.png and <out>/returns.json (the flat lines; reused unless --force;
+returns_<label>.json per run when there are several).
 """
 
 import argparse
@@ -46,6 +54,7 @@ PHASE2_COLOR = CONTROLLERS["policy"][1]
 GEOMETRIC_COLOR = "#d55e00"   # vermilion
 UDE_COLOR = "#7A1029"         # near-black
 BOUNDARY_COLOR = "#6b6b6b"    # mid grey: the Phase 1 / Phase 2 boundary
+RUN_PALETTE = ("#0072B2", "#009e73", "#6A3D9A", "#CC79A7", "#56B4E9", "#8C6D31")   # one per run, several runs
 OPAQUE = dict(frameon=True, facecolor="white", edgecolor="none", framealpha=1.0)   # legends over lines
 DASH = dict(lw=2.4, ls=(0, (6, 3)))   # the two geometric controllers
 
@@ -153,8 +162,15 @@ def baseline_returns(checkpoint: Path, scenarios, envs: int, seed: int) -> dict[
 
 
 # ------------------------------------------------------------------ figures
-def _training_handles(snapshot: int):
+def _colors(i: int, multi: bool) -> tuple[str, str]:
+    """(Phase 1, Phase 2) colour of run i: green / blue for a single run, else one colour per run."""
+    return (RUN_PALETTE[i % len(RUN_PALETTE)],) * 2 if multi else (PHASE1_COLOR, PHASE2_COLOR)
+
+
+def _training_handles(snapshot: int, multi: bool = False):
     from matplotlib.lines import Line2D
+    if multi:   # the runs are named by _flat_handles
+        return [Line2D([], [], color=BOUNDARY_COLOR, lw=1.8, label=f"Phase 2 starts (Phase 1 it {snapshot})")]
     return [
         Line2D([], [], color=PHASE1_COLOR, lw=2.5, label="training, Phase 1: π on privileged z"),
         Line2D([], [], color=PHASE2_COLOR, lw=2.5, label="training, Phase 2: π on φ's estimate ẑ"),
@@ -162,13 +178,17 @@ def _training_handles(snapshot: int):
     ]
 
 
-def _flat_handles(rl: float, ude: float, geo: float, short: bool = False):
-    """The flat lines, with their values (kept off the plot area so nothing overlaps).
+def _flat_handles(rl: dict[str, float], ude: float, geo: float, short: bool = False):
+    """The flat lines, with their values (kept off the plot area so nothing overlaps); rl =
+    run label -> final RL model's return, one entry per run.
     short: labels narrow enough for the legend to fit right of the Phase 2 line."""
     from matplotlib.lines import Line2D
-    return [
-        Line2D([], [], color=PHASE2_COLOR, lw=2.5,
-               label=f"{'RL' if short else 'final RL model'}: {rl:,.0f}"),
+    multi = len(rl) > 1
+    runs = [Line2D([], [], color=_colors(i, multi)[1], lw=2.5,
+                   label=(f"{label}{'' if short else ', final RL model'}: {v:,.0f}" if multi
+                          else f"{'RL' if short else 'final RL model'}: {v:,.0f}"))
+            for i, (label, v) in enumerate(rl.items())]
+    return runs + [
         Line2D([], [], color=UDE_COLOR, **DASH,
                label=f"geometric + UDE{'' if short else ' (adaptive)'}: {ude:,.0f}"),
         Line2D([], [], color=GEOMETRIC_COLOR, **DASH, label=f"geometric: {geo:,.0f}"),
@@ -177,22 +197,23 @@ def _flat_handles(rl: float, ude: float, geo: float, short: bool = False):
 
 def _y_top(curves, flat) -> float:
     """Shared upper y limit: above every curve and flat line, rounded up to 100."""
-    hi = max(max(y.max() for _, y, _ in curves.values()),
-             *(v for k in FLAT for v in flat[k].values()))
+    hi = max(max(y.max() for c in curves.values() for _, y, _ in c.values()),
+             *(v for f in flat.values() for k in FLAT for v in f[k].values()))
     return 100 * np.ceil(1.04 * hi / 100)
 
 
-def _panel(ax, curve, rl: float, ude: float, geo: float, snapshot: int, top: float,
+def _panel(ax, curves, ude: float, geo: float, snapshot: int, top: float,
            fs: float) -> None:
-    """Training curve (y from 0: the first few iterations' crash returns are cut off), the
-    flat lines and the Phase 2 boundary; the values go in the legend."""
-    x, y, phase = curve
-    n = max(1, len(y) // 60)
-    for ph, color in ((1, PHASE1_COLOR), (2, PHASE2_COLOR)):
-        m = phase == ph
-        if m.any():
-            ax.plot(x[m], y[m], color=color, lw=0.6, alpha=0.25)
-            ax.plot(x[m], smooth(y[m], n), color=color, lw=2.5)
+    """Training curve of each run (curves: run label -> (x, return, phase); y from 0: the first
+    few iterations' crash returns are cut off), the flat lines and the Phase 2 boundary; the
+    values go in the legend."""
+    for i, (x, y, phase) in enumerate(curves.values()):
+        n = max(1, len(y) // 60)
+        for ph, color in zip((1, 2), _colors(i, len(curves) > 1)):
+            m = phase == ph
+            if m.any():
+                ax.plot(x[m], y[m], color=color, lw=0.6, alpha=0.25)
+                ax.plot(x[m], smooth(y[m], n), color=color, lw=2.5)
     # dashed, so the RL curve stays visible where a line lies on it; the final RL model's
     # value (about where the Phase 2 curve ends) is in the legend, not drawn as a line
     ax.axhline(geo, color=GEOMETRIC_COLOR, **DASH)
@@ -202,20 +223,23 @@ def _panel(ax, curve, rl: float, ude: float, geo: float, snapshot: int, top: flo
         ax.text(snapshot + dx, 0.985 * top, text, ha=ha, va="top", color=BOUNDARY_COLOR,
                 fontsize=fs, fontweight="bold")
     ax.set_ylim(0, top)
-    ax.set_xlim(0, x.max())
+    ax.set_xlim(0, max(c[0].max() for c in curves.values()))
     ax.set_xlabel("training iteration", color=INK_2, fontsize=fs)
     ax.set_ylabel("average episode return", color=INK_2, fontsize=fs)
 
 
 def figure_combined(curves, flat, snapshot: int, path: Path) -> Path:
-    """One large panel: all scenarios combined (the main slide)."""
-    rl, ude, geo = flat["rl"][ALL], flat["ude"][ALL], flat["geometric"][ALL]
+    """One large panel: all scenarios combined (the main slide). curves / flat: run label -> ..."""
+    rl = {label: f["rl"][ALL] for label, f in flat.items()}
+    first = next(iter(flat.values()))   # the geometric lines do not depend on the run
+    ude, geo = first["ude"][ALL], first["geometric"][ALL]
     fig, ax = new(size=(10.0, 5.6))
     ax.tick_params(labelsize=11)
-    _panel(ax, curves[ALL], rl, ude, geo, snapshot, _y_top(curves, flat), fs=12)
+    _panel(ax, {label: c[ALL] for label, c in curves.items()}, ude, geo, snapshot,
+           _y_top(curves, flat), fs=12)
     ax.set_title("Average episode return during training, all scenarios", loc="left", color=INK,
                  fontsize=15)
-    ax.legend(handles=_training_handles(snapshot) + _flat_handles(rl, ude, geo),
+    ax.legend(handles=_training_handles(snapshot, len(curves) > 1) + _flat_handles(rl, ude, geo),
               loc="lower right", fontsize=11, labelcolor=INK, handlelength=3.2, **OPAQUE)
     fig.tight_layout()
     fig.savefig(path, dpi=150, facecolor=fig.get_facecolor())
@@ -224,64 +248,86 @@ def figure_combined(curves, flat, snapshot: int, path: Path) -> Path:
 
 def figure_scenarios(curves, flat, snapshot: int, path: Path) -> Path:
     """One panel per scenario, shared y axis."""
-    panels = [s for s in curves if s != ALL]
+    panels = [s for s in next(iter(curves.values())) if s != ALL]
+    first = next(iter(flat.values()))
     ncols = 2
     nrows = -(-len(panels) // ncols)
     fig, axes = new(ncols=ncols, nrows=nrows, size=(5.6 * ncols, 3.6 * nrows + 0.6))
     axes = np.atleast_1d(axes).ravel()
     top = _y_top(curves, flat)
     for ax, s in zip(axes, panels):
-        _panel(ax, curves[s], flat["rl"][s], flat["ude"][s], flat["geometric"][s], snapshot,
-               top, fs=10)
+        _panel(ax, {label: c[s] for label, c in curves.items()}, first["ude"][s],
+               first["geometric"][s], snapshot, top, fs=10)
         ax.set_title(s.replace("_", " "), loc="left", color=INK, fontsize=12)
-        ax.legend(handles=_flat_handles(flat["rl"][s], flat["ude"][s], flat["geometric"][s], short=True),
+        rl = {label: f["rl"][s] for label, f in flat.items()}
+        ax.legend(handles=_flat_handles(rl, first["ude"][s], first["geometric"][s], short=True),
                   loc="lower right", fontsize=9, labelcolor=INK, handlelength=3.2, frameon=False)
     for ax in axes[len(panels):]:
         ax.axis("off")
     fig.suptitle("Average episode return during training vs the geometric controllers, per scenario",
                  x=0.01, ha="left", color=INK, fontsize=14)
-    fig.legend(handles=_training_handles(snapshot), loc="lower center", ncol=3, frameon=False,
+    fig.legend(handles=_training_handles(snapshot, len(curves) > 1), loc="lower center", ncol=3, frameon=False,
                fontsize=9, labelcolor=INK)
     fig.tight_layout(rect=(0, 0.05, 1, 1))
     fig.savefig(path, dpi=150, facecolor=fig.get_facecolor())
     return path
 
+def process_paths(paths: str | Path | list[str | Path]) -> list[Path]:
+    # Check if a single string or Path was passed, and wrap it in a list
+    if isinstance(paths, (str, Path)):
+        paths = [paths]
+    return [Path(p) for p in paths]
 
 def main() -> None:
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    p.add_argument("--phase1", required=True, help="Phase 1 run dir")
-    p.add_argument("--phase2", required=True, help="Phase 2 run dir (model.pt)")
+    p.add_argument("--phase1", required=True, help="Phase 1 run dir(s)")
+    p.add_argument("--phase2", required=True, help="Phase 2 run dir(s) (model.pt)")
     p.add_argument("--scenarios", nargs="+", default=list(DEFAULT_SCENARIOS))
     p.add_argument("--envs", type=int, default=4096, help="episodes for the flat lines")
     p.add_argument("--seed", type=int, default=0)
     p.add_argument("--out", help="output dir (default: <phase2>/result_analysis)")
     p.add_argument("--force", action="store_true", help="recompute the flat lines")
     args = p.parse_args()
-    run1, run2 = Path(args.phase1), Path(args.phase2)
-    out = Path(args.out) if args.out else run2 / "result_analysis"
+    try:
+        runs1, runs2 = process_paths(json.loads(args.phase1)), process_paths(json.loads(args.phase2))
+        assert len(runs1) == len(runs2), f"{len(runs1)} Phase 1 runs vs {len(runs2)} Phase 2 runs"
+    except json.JSONDecodeError:
+        runs1, runs2 = [Path(args.phase1)], [Path(args.phase2)]
+    if args.out:
+        out = Path(args.out)
+    elif len(runs2) == 1:
+        out = runs2[0] / "result_analysis"
+    else:
+        out = Path("runs/result_analysis")
     out.mkdir(parents=True, exist_ok=True)
 
-    ck2 = torch.load(run2 / "model.pt", map_location="cpu", weights_only=False)
-    m = re.fullmatch(r"model_(\d+)\.pt", Path(ck2["cfg"].phase1_checkpoint).name)
-    p1 = ck2["phase1_cfg"]
-    snapshot = int(m.group(1)) if m else p1.iterations
-    dt = p1.env.sim.decimation * 0.002
-    episode_s = p1.env.sim.episode_length_s
-    skip1 = int(np.ceil(episode_s / (p1.rollout_steps * dt)))
-    skip2 = int(np.ceil(episode_s / (ck2["cfg"].rollout_steps * dt)))
+    curves, flat, snapshots = {}, {}, set()   # run label -> ...
+    for run1, run2 in zip(runs1, runs2):
+        label = run1.name.removeprefix("phase1_")
+        ck2 = torch.load(run2 / "model.pt", map_location="cpu", weights_only=False)
+        m = re.fullmatch(r"model_(\d+)\.pt", Path(ck2["cfg"].phase1_checkpoint).name)
+        p1 = ck2["phase1_cfg"]
+        snapshot = int(m.group(1)) if m else p1.iterations
+        dt = p1.env.sim.decimation * 0.002
+        episode_s = p1.env.sim.episode_length_s
+        skip1 = int(np.ceil(episode_s / (p1.rollout_steps * dt)))
+        skip2 = int(np.ceil(episode_s / (ck2["cfg"].rollout_steps * dt)))
 
-    log1, log2 = pick_logs(run1, run2)
-    print(f"Phase 1 log {log1.name}\nPhase 2 log {log2.name}")
-    curves = training_curves(log1, log2, snapshot, skip1, skip2, args.scenarios)
+        log1, log2 = pick_logs(run1, run2)
+        print(f"[{label}] Phase 1 log {log1.name}\n[{label}] Phase 2 log {log2.name}")
+        curves[label] = training_curves(log1, log2, snapshot, skip1, skip2, args.scenarios)
+        snapshots.add(snapshot)
 
-    cache = out / "returns.json"
-    key = {"scenarios": args.scenarios, "envs": args.envs, "seed": args.seed, "controllers": list(FLAT)}
-    flat = json.loads(cache.read_text()) if cache.exists() and not args.force else None
-    if flat is None or flat.get("key") != key:
-        flat = {"key": key, **baseline_returns(run2 / "model.pt", args.scenarios, args.envs, args.seed)}
-        cache.write_text(json.dumps(flat, indent=2))
-    else:
-        print(f"flat lines from {cache} (--force to recompute)")
+        cache = out / ("returns.json" if len(runs2) == 1 else f"returns_{label}.json")
+        key = {"scenarios": args.scenarios, "envs": args.envs, "seed": args.seed, "controllers": list(FLAT)}
+        flat[label] = json.loads(cache.read_text()) if cache.exists() and not args.force else None
+        if flat[label] is None or flat[label].get("key") != key:
+            flat[label] = {"key": key, **baseline_returns(run2 / "model.pt", args.scenarios, args.envs, args.seed)}
+            cache.write_text(json.dumps(flat[label], indent=2))
+        else:
+            print(f"flat lines from {cache} (--force to recompute)")
+    assert len(snapshots) == 1, f"the runs start Phase 2 from different Phase 1 snapshots: {sorted(snapshots)}"
+    snapshot = snapshots.pop()
     print(f"wrote {figure_combined(curves, flat, snapshot, out / 'reward_curves_all.png')}")
     print(f"wrote {figure_scenarios(curves, flat, snapshot, out / 'reward_curves.png')}")
 
