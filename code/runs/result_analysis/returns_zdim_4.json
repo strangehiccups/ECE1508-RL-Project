@@ -1,0 +1,38 @@
+{
+  "key": {
+    "scenarios": [
+      "hover_over",
+      "pass_over",
+      "circle_opposite",
+      "shuttle_under"
+    ],
+    "envs": 4096,
+    "seed": 0,
+    "controllers": [
+      "rl",
+      "geometric",
+      "ude"
+    ]
+  },
+  "rl": {
+    "hover_over": 1418.45458984375,
+    "pass_over": 1450.1163330078125,
+    "circle_opposite": 1434.557861328125,
+    "shuttle_under": 1435.2886962890625,
+    "all combined": 1434.4150390625
+  },
+  "geometric": {
+    "hover_over": 971.9763793945312,
+    "pass_over": 1174.6265869140625,
+    "circle_opposite": 1178.4210205078125,
+    "shuttle_under": 1142.2725830078125,
+    "all combined": 1114.951171875
+  },
+  "ude": {
+    "hover_over": 1419.55908203125,
+    "pass_over": 1456.4798583984375,
+    "circle_opposite": 1437.3115234375,
+    "shuttle_under": 1424.8046875,
+    "all combined": 1434.297607421875
+  }
+}
