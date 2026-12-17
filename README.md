@@ -1,12 +1,12 @@
-# ProxQuad: RL control of a quadrotor in another quadrotor's downwash
+# ProxQuadRMA: Rapid Motor Adaptation for Close-proximity Quadrotor Flights
 
-A bottom X650 quadrotor tracks a reference while a second X650 flies overhead and pushes air down onto it. A neural network flies the bottom drone directly (motor commands). It is trained with reinforcement learning in two phases, following Rapid Motor Adaptation (RMA):
+This project uses a rapid motor adaptation (RMA) framework to fly a drone that tracks a reference while another drone flies overhead and pushes air down onto it. A neural network flies the bottom drone directly using rotor thrust commands. It is trained with reinforcement learning in two phases:
 
 - **Phase 1:** PPO trains the base policy π and an encoder μ. μ compresses privileged simulator values (mass, motors, gust, wake strength) into a short vector z.
 - **Phase 2:** an adaptation module φ learns to estimate z from the last 0.5 s of both drones' states, so the policy can fly without privileged values.
 
 <p align="center">
-  <img src="docs/framework_overview.png" alt="RMA framework: in Phase 1 the encoder μ turns privileged values e into z for the policy π; in Phase 2 and deployment the adaptation module φ estimates z from the history of measured states" width="800">
+  <img src="docs/framework_overview.png" alt="RMA framework: in Phase 1 the encoder μ turns privileged values e into z for the policy π; in Phase 2 and deployment the adaptation module φ estimates z from the history of measured states" width="500">
 </p>
 
 Simulation runs on MuJoCo Warp, with thousands of environments in parallel on the GPU.
