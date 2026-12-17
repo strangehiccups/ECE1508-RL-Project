@@ -6,7 +6,7 @@ This project uses a rapid motor adaptation (RMA) framework to fly a drone that t
 - **Phase 2:** an adaptation module φ learns to estimate z from the last 0.5 s of both drones' states, so the policy can fly without privileged values.
 
 <p align="center">
-  <img src="docs/framework_overview.png" alt="RMA framework: in Phase 1 the encoder μ turns privileged values e into z for the policy π; in Phase 2 and deployment the adaptation module φ estimates z from the history of measured states" width="500">
+  <img src="docs/framework_overview.png" alt="RMA framework: in Phase 1 the encoder μ turns privileged values e into z for the policy π; in Phase 2 and deployment the adaptation module φ estimates z from the history of measured states" width="600">
 </p>
 
 Simulation runs on MuJoCo Warp, with thousands of environments in parallel on the GPU.
