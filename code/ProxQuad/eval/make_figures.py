@@ -17,6 +17,7 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt  # noqa: E402
 import numpy as np  # noqa: E402
 from matplotlib.lines import Line2D  # noqa: E402
+from matplotlib.transforms import blended_transform_factory  # noqa: E402
 
 INK, INK_2, GRID, SURFACE = "#191919", "#666666", "#e6e6e6", "#ffffff"
 CONTROLLERS = {   # summary key: label, color (fixed per controller in every figure)
@@ -46,9 +47,9 @@ def new(ncols=1, nrows=1, size=(8.0, 4.2), **kw):
     return fig, axes
 
 
-def finish(fig, ax, title, ylabel, path, legend=True):
+def finish(fig, ax, title, ylabel, path, legend=True, fs=9):
     ax.set_title(title, loc="left", color=INK, fontsize=11)
-    ax.set_ylabel(ylabel, color=INK_2, fontsize=9)
+    ax.set_ylabel(ylabel, color=INK_2, fontsize=fs)
     if legend:
         ax.legend(frameon=False, fontsize=8, labelcolor=INK, loc="upper left")
     fig.tight_layout()
@@ -61,13 +62,13 @@ def label(g):
     return g.replace("_", " ")
 
 
-def legend_above(ax, top, ncol, extra=()):
+def legend_above(ax, top, ncol, extra=(), fs=8, **kw):
     """Upper-left legend in ncol columns, the y range raised so it clears the data."""
     handles = [*ax.get_legend_handles_labels()[0], *extra]
     rows = -(-len(handles) // ncol)
-    ax.set_ylim(0, top * (1 + 0.18 * rows))
-    ax.legend(handles=handles, ncol=ncol, frameon=False, fontsize=8, labelcolor=INK,
-              loc="upper left")
+    ax.set_ylim(0, top * (1 + 0.18 * fs / 8 * rows))
+    ax.legend(handles=handles, ncol=ncol, frameon=False, fontsize=fs, labelcolor=INK,
+              **{"loc": "upper left", **kw})
 
 
 def grouped_bars(ax, S, groups, keys, metric, whisker=None, xlabels=None):
@@ -175,9 +176,16 @@ def ablation_figure(S, out):
     a = {k: S[k]["all"]["pos_rms_cm_mean"] for k in keys}
     closed = (a["z=mean"] - a["policy"]) / (a["z=mean"] - a["z=true"])
     fig, ax = new()
-    legend_above(ax, grouped_bars(ax, S, groups, keys, "pos_rms_cm_mean"), ncol=4)
+    ax.tick_params(labelsize=14)
+    top = grouped_bars(ax, S, groups, keys, "pos_rms_cm_mean",
+                       xlabels=[label(g).replace(" ", "\n") for g in groups])
+    legend_above(ax, top, ncol=4, fs=14, handlelength=1.6, columnspacing=1.4,
+                 loc="upper center", bbox_to_anchor=(0.5, 1),   # centred on the figure
+                 bbox_transform=blended_transform_factory(fig.transFigure, ax.transAxes))
+    ax.set_yticks(np.arange(np.ceil(top) + 1))   # no grid or axis line behind the legend
+    ax.spines["left"].set_bounds(0, np.ceil(top))
     return finish(fig, ax, f"Does π use z? φ closes {closed:.0%} of the gap from z = mean to "
-                  "the true z", "position RMS [cm]", out / "z_ablation.png", legend=False)
+                  "the true z", "position RMS [cm]", out / "z_ablation.png", legend=False, fs=15)
 
 
 def scalars(logdir, tag):

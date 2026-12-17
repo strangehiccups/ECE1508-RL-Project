@@ -7,11 +7,11 @@ y axis. In each panel:
     training curve   Phase 1 (pi on the true z) up to the snapshot Phase 2 starts from, then
                      Phase 2 (the same pi on phi's z_hat), mean return of the episodes that
                      ended in each iteration (TensorBoard scenario_return/<s>)
-    flat lines       mean return of the final RL model (pi on z_hat, deterministic), the
-                     plain geometric controller (nominal model, no disturbance estimate) and
-                     the geometric controller + UDE (estimates and cancels the lumped
-                     disturbance online: the non-learned counterpart of phi); one 15 s
-                     episode per env, the same seeded episodes for all (as scripts.evaluate)
+    flat lines       mean return of the plain geometric controller (nominal model, no
+                     disturbance estimate) and the geometric controller + UDE (estimates and
+                     cancels the lumped disturbance online: the non-learned counterpart of
+                     phi); one 15 s episode per env, the same seeded episodes for all (as
+                     scripts.evaluate). returns.json also keeps the final RL model's return.
 
 
 The geometric controllers do not learn, so they are flat lines. The first episode of every
@@ -167,32 +167,18 @@ def _colors(i: int, multi: bool) -> tuple[str, str]:
     return (RUN_PALETTE[i % len(RUN_PALETTE)],) * 2 if multi else (PHASE1_COLOR, PHASE2_COLOR)
 
 
-def _training_handles(snapshot: int, multi: bool = False):
+def _legend_handles(labels):
+    """Training curves (Phase 1 / Phase 2 for one run, else one entry per run label), then the
+    two geometric controllers."""
     from matplotlib.lines import Line2D
-    if multi:   # the runs are named by _flat_handles
-        return [Line2D([], [], color=BOUNDARY_COLOR, lw=1.8, label=f"Phase 2 starts (Phase 1 it {snapshot})")]
-    return [
-        Line2D([], [], color=PHASE1_COLOR, lw=2.5, label="training, Phase 1: π on privileged z"),
-        Line2D([], [], color=PHASE2_COLOR, lw=2.5, label="training, Phase 2: π on φ's estimate ẑ"),
-        Line2D([], [], color=BOUNDARY_COLOR, lw=1.8, label=f"Phase 2 starts (Phase 1 it {snapshot})"),
-    ]
-
-
-def _flat_handles(rl: dict[str, float], ude: float, geo: float, short: bool = False):
-    """The flat lines, with their values (kept off the plot area so nothing overlaps); rl =
-    run label -> final RL model's return, one entry per run.
-    short: labels narrow enough for the legend to fit right of the Phase 2 line."""
-    from matplotlib.lines import Line2D
-    multi = len(rl) > 1
-    runs = [Line2D([], [], color=_colors(i, multi)[1], lw=2.5,
-                   label=(f"{label}{'' if short else ', final RL model'}: {v:,.0f}" if multi
-                          else f"{'RL' if short else 'final RL model'}: {v:,.0f}"))
-            for i, (label, v) in enumerate(rl.items())]
-    return runs + [
-        Line2D([], [], color=UDE_COLOR, **DASH,
-               label=f"geometric + UDE{'' if short else ' (adaptive)'}: {ude:,.0f}"),
-        Line2D([], [], color=GEOMETRIC_COLOR, **DASH, label=f"geometric: {geo:,.0f}"),
-    ]
+    if len(labels) > 1:
+        runs = [Line2D([], [], color=_colors(i, True)[1], lw=2.5, label=label)
+                for i, label in enumerate(labels)]
+    else:
+        runs = [Line2D([], [], color=PHASE1_COLOR, lw=2.5, label="Phase 1 training"),
+                Line2D([], [], color=PHASE2_COLOR, lw=2.5, label="Phase 2 training")]
+    return runs + [Line2D([], [], color=UDE_COLOR, **DASH, label="geometric + UDE"),
+                   Line2D([], [], color=GEOMETRIC_COLOR, **DASH, label="geometric")]
 
 
 def _y_top(curves, flat) -> float:
@@ -205,8 +191,7 @@ def _y_top(curves, flat) -> float:
 def _panel(ax, curves, ude: float, geo: float, snapshot: int, top: float,
            fs: float) -> None:
     """Training curve of each run (curves: run label -> (x, return, phase); y from 0: the first
-    few iterations' crash returns are cut off), the flat lines and the Phase 2 boundary; the
-    values go in the legend."""
+    few iterations' crash returns are cut off), the flat lines and the Phase 2 boundary."""
     for i, (x, y, phase) in enumerate(curves.values()):
         n = max(1, len(y) // 60)
         for ph, color in zip((1, 2), _colors(i, len(curves) > 1)):
@@ -214,8 +199,7 @@ def _panel(ax, curves, ude: float, geo: float, snapshot: int, top: float,
             if m.any():
                 ax.plot(x[m], y[m], color=color, lw=0.6, alpha=0.25)
                 ax.plot(x[m], smooth(y[m], n), color=color, lw=2.5)
-    # dashed, so the RL curve stays visible where a line lies on it; the final RL model's
-    # value (about where the Phase 2 curve ends) is in the legend, not drawn as a line
+    # dashed, so the RL curve stays visible where a line lies on it
     ax.axhline(geo, color=GEOMETRIC_COLOR, **DASH)
     ax.axhline(ude, color=UDE_COLOR, **DASH)
     ax.axvline(snapshot, color=BOUNDARY_COLOR, lw=1.8)
@@ -230,17 +214,16 @@ def _panel(ax, curves, ude: float, geo: float, snapshot: int, top: float,
 
 def figure_combined(curves, flat, snapshot: int, path: Path) -> Path:
     """One large panel: all scenarios combined (the main slide). curves / flat: run label -> ..."""
-    rl = {label: f["rl"][ALL] for label, f in flat.items()}
     first = next(iter(flat.values()))   # the geometric lines do not depend on the run
     ude, geo = first["ude"][ALL], first["geometric"][ALL]
     fig, ax = new(size=(10.0, 5.6))
-    ax.tick_params(labelsize=11)
+    ax.tick_params(labelsize=16)
     _panel(ax, {label: c[ALL] for label, c in curves.items()}, ude, geo, snapshot,
-           _y_top(curves, flat), fs=12)
+           _y_top(curves, flat), fs=17)
     ax.set_title("Average episode return during training, all scenarios", loc="left", color=INK,
                  fontsize=15)
-    ax.legend(handles=_training_handles(snapshot, len(curves) > 1) + _flat_handles(rl, ude, geo),
-              loc="lower right", fontsize=11, labelcolor=INK, handlelength=3.2, **OPAQUE)
+    ax.legend(handles=_legend_handles(list(curves)), loc="lower right", fontsize=16,
+              labelcolor=INK, handlelength=3.2, **OPAQUE)
     fig.tight_layout()
     fig.savefig(path, dpi=150, facecolor=fig.get_facecolor())
     return path
@@ -259,15 +242,13 @@ def figure_scenarios(curves, flat, snapshot: int, path: Path) -> Path:
         _panel(ax, {label: c[s] for label, c in curves.items()}, first["ude"][s],
                first["geometric"][s], snapshot, top, fs=10)
         ax.set_title(s.replace("_", " "), loc="left", color=INK, fontsize=12)
-        rl = {label: f["rl"][s] for label, f in flat.items()}
-        ax.legend(handles=_flat_handles(rl, first["ude"][s], first["geometric"][s], short=True),
-                  loc="lower right", fontsize=9, labelcolor=INK, handlelength=3.2, frameon=False)
     for ax in axes[len(panels):]:
         ax.axis("off")
     fig.suptitle("Average episode return during training vs the geometric controllers, per scenario",
                  x=0.01, ha="left", color=INK, fontsize=14)
-    fig.legend(handles=_training_handles(snapshot, len(curves) > 1), loc="lower center", ncol=3, frameon=False,
-               fontsize=9, labelcolor=INK)
+    handles = _legend_handles(list(curves))
+    fig.legend(handles=handles, loc="lower center", ncol=len(handles), frameon=False, fontsize=9,
+               labelcolor=INK, handlelength=3.2)
     fig.tight_layout(rect=(0, 0.05, 1, 1))
     fig.savefig(path, dpi=150, facecolor=fig.get_facecolor())
     return path
