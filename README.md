@@ -5,13 +5,16 @@ A bottom X650 quadrotor tracks a reference while a second X650 flies overhead an
 - **Phase 1:** PPO trains the base policy π and an encoder μ. μ compresses privileged simulator values (mass, motors, gust, wake strength) into a short vector z.
 - **Phase 2:** an adaptation module φ learns to estimate z from the last 0.5 s of both drones' states, so the policy can fly without privileged values.
 
+<p align="center">
+  <img src="docs/framework_overview.png" alt="RMA framework: in Phase 1 the encoder μ turns privileged values e into z for the policy π; in Phase 2 and deployment the adaptation module φ estimates z from the history of measured states" width="800">
+</p>
+
 Simulation runs on MuJoCo Warp, with thousands of environments in parallel on the GPU.
 
 ## Setup
 
-Run these from this folder (`code/`):
-
 ```bash
+cd code
 uv sync                    # creates .venv (Python 3.14, PyTorch, MuJoCo Warp) from uv.lock
 sudo apt install ffmpeg    # only needed for videos
 ```
@@ -22,10 +25,10 @@ Training needs an NVIDIA GPU. Evaluation, figures and videos also run on CPU, ju
 
 ## Run
 
-Open `main.ipynb` from `code/`, select the `.venv` kernel, and run all cells. The notebook runs the full pipeline: **Phase 1 → Phase 2 → evaluation → figures → reward curves → videos**.
+Open `code/main.ipynb` from `code/`, select the `.venv` kernel, and run all cells. The notebook runs the full pipeline: **Phase 1 → Phase 2 → evaluation → figures → reward curves → videos**.
 
-- The trained weights are already in `runs/phase1_default/` and `runs/phase2_default/`, so the notebook skips both training steps by default and goes straight to evaluation.
-- `QUICK = True` runs a tiny version of every step (a few minutes) to check that everything works. Its outputs go to `runs/quick_*`.
+- The trained weights are already in `code/runs/phase1_default/` and `code/runs/phase2_default/`, so the notebook skips both training steps by default and goes straight to evaluation.
+- `QUICK = True` runs a tiny version of every step (a few minutes) to check that everything works. Its outputs go to `code/runs/quick_*`.
 - `FORCE = True` redoes steps whose output already exists.
 
 Each notebook step calls a script and prints the command it runs. 
@@ -50,7 +53,7 @@ code/
 
 ## Tuning the configuration
 
-All settings live in `ProxQuad/configs/default.py` as dataclasses. To change one, edit its default value there. The main groups:
+All settings live in `code/ProxQuad/configs/default.py` as dataclasses. To change one, edit its default value there. The main groups:
 
 | Class | What it controls |
 |---|---|
@@ -76,7 +79,7 @@ Things to know when changing settings:
 
 | What | Where |
 |---|---|
-| checkpoints, TensorBoard logs | `runs/<run>/` |
-| evaluation numbers and plots | `runs/<phase 2 run>/eval/` |
-| report figures | `runs/<phase 2 run>/result_analysis/` |
-| videos | `runs/<phase 2 run>/videos/` |
+| checkpoints, TensorBoard logs | `code/runs/<run>/` |
+| evaluation numbers and plots | `code/runs/<phase 2 run>/eval/` |
+| report figures | `code/runs/<phase 2 run>/result_analysis/` |
+| videos | `code/runs/<phase 2 run>/videos/` |
