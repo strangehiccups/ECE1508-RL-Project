@@ -3,9 +3,3 @@ __pycache__/
 *.pyc
 *.pkl
 .DS_Store
-code/runs/*
-!code/runs/phase1_default/
-!code/runs/phase2_default/
-Presentation/
-Proposal/
-Report/
